@@ -1,0 +1,14 @@
+server:
+  port: ${SERVER_PORT}
+clinic:
+  api-key: ${API_KEY}
+  customers-url: ${CUSTOMERS_URL}
+  vets-url: ${VETS_URL}
+  visits-url: ${VISITS_URL}
+  appointments-url: ${APPOINTMENTS_URL}
+  billing-url: ${BILLING_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

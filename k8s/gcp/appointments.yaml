@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: appointments
+  namespace: petclinic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: appointments
+  template:
+    metadata:
+      labels:
+        app: appointments
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: appointments
+          image: REGION-docker.pkg.dev/PROJECT/petclinic/appointments:v1
+          ports:
+            - name: http
+              containerPort: 8084
+          envFrom:
+            - configMapRef:
+                name: petclinic-config
+          env:
+            - name: SERVER_PORT
+              value: "8084"
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-secret
+                  key: API_KEY
+            - name: DB_NAME
+              value: "appointments"
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-secret
+                  key: APPOINTMENTS_DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-secret
+                  key: APPOINTMENTS_DB_PASSWORD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 750m
+              memory: 640Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 15
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: appointments
+  namespace: petclinic
+  annotations:
+    cloud.google.com/neg: '{"ingress": true}'
+    cloud.google.com/backend-config: '{"default": "appointments-health"}'
+spec:
+  type: ClusterIP
+  selector:
+    app: appointments
+  ports:
+    - name: http
+      port: 8084
+      targetPort: http
+---
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: appointments-health
+  namespace: petclinic
+spec:
+  timeoutSec: 15
+  healthCheck:
+    type: HTTP
+    port: 8084
+    requestPath: /actuator/health

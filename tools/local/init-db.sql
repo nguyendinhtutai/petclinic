@@ -1,0 +1,5 @@
+CREATE DATABASE customers;
+CREATE DATABASE visits;
+CREATE DATABASE vets;
+CREATE DATABASE appointments;
+CREATE DATABASE billing;

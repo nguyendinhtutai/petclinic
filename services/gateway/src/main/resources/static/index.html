@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PetClinic | Phòng khám thú y</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#home"><span class="mark" aria-hidden="true">PC</span> PetClinic</a>
+    <form id="access-form" class="access">
+      <label for="api-key">Khóa API</label>
+      <input id="api-key" type="password" autocomplete="off" required>
+      <button type="submit" class="secondary">Kết nối</button>
+    </form>
+  </header>
+  <div class="layout">
+    <nav aria-label="Điều hướng chính">
+      <a href="#home">Trang chủ</a>
+      <a href="#owners">Chủ nuôi</a>
+      <a href="#vets">Bác sĩ</a>
+      <a href="#pets">Hồ sơ thú cưng</a>
+      <a href="#appointments">Lịch hẹn</a>
+      <a href="#billing">Hóa đơn</a>
+    </nav>
+    <main>
+      <p id="notice" role="status" aria-live="polite" hidden></p>
+      <section id="home" class="panel">
+        <div class="intro">
+          <div><h1>Phòng khám thú y</h1><p>Quản lý hồ sơ, lịch hẹn và hóa đơn của phòng khám.</p></div>
+        </div>
+        <div class="quick-links">
+          <a href="#owners"><strong>Chủ nuôi</strong><span>Thêm chủ nuôi và tạo mã QR thú cưng</span></a>
+          <a href="#appointments"><strong>Lịch hẹn</strong><span>Tìm khung giờ và đặt lịch khám</span></a>
+          <a href="#billing"><strong>Hóa đơn</strong><span>Lập và tải hóa đơn PDF</span></a>
+        </div>
+      </section>
+      <section id="owners" class="panel" hidden>
+        <h1>Chủ nuôi</h1>
+        <form id="owner-search" class="inline">
+          <label>Tìm theo tên hoặc số điện thoại<input name="q" placeholder="Ví dụ Nguyễn An"></label>
+          <button>Tìm kiếm</button>
+        </form>
+        <div id="owner-list" class="records"></div>
+        <div class="split">
+          <form id="owner-add" class="card">
+            <h2>Thêm chủ nuôi</h2>
+            <label>Họ và tên<input name="name" maxlength="120" required></label>
+            <label>Số điện thoại<input name="phone" type="tel" maxlength="32" required></label>
+            <label>Địa chỉ<input name="address" maxlength="240" required></label>
+            <button>Lưu chủ nuôi</button>
+          </form>
+          <form id="pet-add" class="card">
+            <h2>Thêm thú cưng</h2>
+            <label>Tên thú cưng<input name="name" maxlength="120" required></label>
+            <label>Ngày sinh<input name="birthDate" type="date" required></label>
+            <label>Loài<select name="typeId" required></select></label>
+            <label>Chủ nuôi<select name="ownerId" required></select></label>
+            <button>Lưu thú cưng</button>
+          </form>
+        </div>
+        <div id="pet-qr" class="card" hidden></div>
+      </section>
+      <section id="vets" class="panel" hidden>
+        <h1>Bác sĩ</h1>
+        <div id="vet-list" class="records"></div>
+      </section>
+      <section id="pets" class="panel" hidden>
+        <h1>Hồ sơ thú cưng</h1>
+        <form id="pet-search" class="inline">
+          <label>Mã thú cưng<input name="code" placeholder="PET-000001" required></label>
+          <button>Xem hồ sơ</button>
+        </form>
+        <div id="pet-list" class="records"></div>
+        <div id="pet-detail" class="card" hidden></div>
+      </section>
+      <section id="appointments" class="panel" hidden>
+        <h1>Lịch hẹn</h1>
+        <form id="booking" class="card">
+          <div class="split">
+            <label>Thú cưng<select name="petId" required></select></label>
+            <label>Bác sĩ<select name="vetId" required></select></label>
+          </div>
+          <label>Ngày khám (UTC+07)<input name="date" type="date" required></label>
+          <button type="button" id="load-slots" class="secondary">Xem khung giờ</button>
+          <fieldset id="slot-field" hidden>
+            <legend>Khung giờ</legend><div id="slots" class="slots"></div>
+          </fieldset>
+          <button id="book-button" disabled>Đặt lịch</button>
+        </form>
+        <h2>Lịch của thú cưng</h2>
+        <div id="appointment-list" class="records"></div>
+      </section>
+      <section id="billing" class="panel" hidden>
+        <h1>Hóa đơn</h1>
+        <form id="invoice" class="card">
+          <div class="split">
+            <label>Thú cưng<select name="petId" required></select></label>
+            <label>Lượt khám<select name="visitId" required></select></label>
+          </div>
+          <fieldset><legend>Dịch vụ</legend><div id="prices" class="price-list"></div></fieldset>
+          <p id="invoice-total"></p>
+          <button>Lập hóa đơn</button>
+        </form>
+        <div id="invoice-result" class="card" hidden></div>
+        <form id="invoice-find" class="inline">
+          <label>Mã hóa đơn<input name="id" type="number" min="1" required></label>
+          <button class="secondary">Tra cứu hóa đơn</button>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,130 @@
+package vn.petclinic.billing;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+interface Prices extends JpaRepository<ServicePrice, Long> {}
+interface Invoices extends JpaRepository<Invoice, Long> {
+    boolean existsByVisitId(long visitId);
+}
+
+@RestController
+@RequestMapping("/api")
+class BillingController {
+    record PriceView(long id, String name, long unitPrice) {}
+    record LineInput(@NotNull @Positive Long priceId, @NotNull @Min(1) @Max(1000) Integer quantity) {}
+    record InvoiceInput(@NotNull @Positive Long visitId,
+                        @NotEmpty @Size(max = 100) List<@NotNull @Valid LineInput> items) {}
+    record Visit(long petId) {}
+    record Pet(String name, long ownerId) {}
+    record Owner(String name) {}
+    record Line(long priceId, String name, int quantity, long unitPrice, long lineTotal) {
+        Line(InvoiceItem item) { this(item.priceId, item.name, item.quantity, item.unitPrice, item.lineTotal); }
+    }
+    record InvoiceView(long id, long visitId, String ownerName, String petName,
+                       Instant createdAt, long total, List<Line> items) {
+        InvoiceView(Invoice invoice) {
+            this(invoice.id, invoice.visitId, invoice.ownerName, invoice.petName, invoice.createdAt,
+                    invoice.total, invoice.items.stream().map(Line::new).toList());
+        }
+    }
+
+    private final Prices prices;
+    private final Invoices invoices;
+    private final Upstream upstream;
+    private final InvoicePdf pdf;
+    private final String visits;
+    private final String customers;
+
+    BillingController(Prices prices, Invoices invoices, Upstream upstream, InvoicePdf pdf,
+                      @Value("${clinic.visits-url}") String visits,
+                      @Value("${clinic.customers-url}") String customers) {
+        this.prices = prices;
+        this.invoices = invoices;
+        this.upstream = upstream;
+        this.pdf = pdf;
+        this.visits = visits;
+        this.customers = customers;
+    }
+
+    @GetMapping("/prices")
+    List<PriceView> prices() {
+        return prices.findAll(Sort.by("id")).stream()
+                .map(price -> new PriceView(price.id, price.name, price.unitPrice)).toList();
+    }
+
+    @PostMapping("/invoices")
+    @ResponseStatus(HttpStatus.CREATED)
+    InvoiceView issue(@Valid @RequestBody InvoiceInput input) {
+        if (invoices.existsByVisitId(input.visitId())) throw duplicate();
+        var visit = upstream.get(visits, "/api/visits/" + input.visitId(), Visit.class);
+        var pet = upstream.get(customers, "/api/pets/id/" + visit.petId(), Pet.class);
+        var owner = upstream.get(customers, "/api/owners/" + pet.ownerId(), Owner.class);
+        var invoice = new Invoice();
+        invoice.visitId = input.visitId();
+        invoice.petName = pet.name();
+        invoice.ownerName = owner.name();
+        invoice.createdAt = Instant.now();
+
+        var catalog = new HashMap<Long, ServicePrice>();
+        prices.findAllById(input.items().stream().map(LineInput::priceId).distinct().toList())
+                .forEach(price -> catalog.put(price.id, price));
+        for (var inputLine : input.items()) {
+            var price = catalog.get(inputLine.priceId());
+            if (price == null) throw ApiException.missing("Không tìm thấy dịch vụ trong bảng giá.");
+            var item = new InvoiceItem();
+            item.priceId = price.id;
+            item.name = price.name;
+            item.quantity = inputLine.quantity();
+            item.unitPrice = price.unitPrice;
+            try {
+                item.lineTotal = Math.multiplyExact(item.unitPrice, item.quantity);
+                invoice.total = Math.addExact(invoice.total, item.lineTotal);
+            } catch (ArithmeticException error) {
+                throw ApiException.invalid("Tổng tiền vượt giới hạn cho phép.");
+            }
+            invoice.items.add(item);
+        }
+        try {
+            return new InvoiceView(invoices.saveAndFlush(invoice));
+        } catch (DataIntegrityViolationException error) {
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException constraint
+                        && "invoice_visit_unique".equals(constraint.getConstraintName())) throw duplicate();
+            }
+            throw error;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    @GetMapping("/invoices/{id}")
+    InvoiceView find(@PathVariable @Positive long id) {
+        return new InvoiceView(invoices.findById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy hóa đơn.")));
+    }
+
+    @Transactional(readOnly = true)
+    @GetMapping(value = "/invoices/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    ResponseEntity<byte[]> download(@PathVariable @Positive long id) throws Exception {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=hoa-don-" + id + ".pdf")
+                .body(pdf.render(find(id)));
+    }
+
+    private static ApiException duplicate() {
+        return new ApiException(409, "INVOICE_EXISTS", "Lượt khám này đã có hóa đơn.");
+    }
+}

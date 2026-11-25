@@ -1,0 +1,34 @@
+const status = document.querySelector("#public-status");
+const profile = document.querySelector("#public-profile");
+const code = new URLSearchParams(location.search).get("code");
+
+function add(tag, content, parent = profile) {
+  const element = document.createElement(tag);
+  element.textContent = content;
+  parent.append(element);
+}
+
+try {
+  if (!code || !/^PET-[0-9]{6,19}$/.test(code)) throw new Error("Mã thú cưng không hợp lệ.");
+  const response = await fetch("/api/public/pets/" + encodeURIComponent(code));
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || "Không tải được hồ sơ.");
+  add("h2", data.pet.name);
+  add("p", data.pet.petCode + " · Ngày sinh " + data.pet.birthDate);
+  add("h2", "Lịch sử khám");
+  if (!data.visitsAvailable) {
+    add("p", "Lịch sử khám hiện không khả dụng.");
+    profile.lastElementChild.className = "warning";
+  } else if (data.visits.length) {
+    const list = document.createElement("ul");
+    profile.append(list);
+    for (const visit of data.visits) add("li", visit.visitDate + " · " + visit.description, list);
+  } else {
+    add("p", "Chưa có lượt khám.");
+  }
+  status.hidden = true;
+  profile.hidden = false;
+} catch (error) {
+  status.textContent = error.message;
+  status.className = "warning";
+}

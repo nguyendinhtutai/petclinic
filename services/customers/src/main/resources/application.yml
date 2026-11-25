@@ -1,0 +1,19 @@
+server:
+  port: ${SERVER_PORT}
+clinic:
+  api-key: ${API_KEY}
+  public-domain: ${PUBLIC_DOMAIN}
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=${DB_SSLMODE}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

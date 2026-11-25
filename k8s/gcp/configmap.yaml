@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: petclinic-config
+  namespace: petclinic
+data:
+  DB_HOST: "REPLACE_CLOUD_SQL_PRIVATE_IP"
+  DB_PORT: "5432"
+  DB_SSLMODE: "require"
+  PUBLIC_DOMAIN: "petclinic.example.com"
+  CUSTOMERS_URL: "https://customers.example.com"
+  VETS_URL: "http://vets:8083"
+  VISITS_URL: "http://visits:8082"
+  APPOINTMENTS_URL: "http://appointments:8084"
+  BILLING_URL: "http://billing:8085"
+  TZ: Asia/Ho_Chi_Minh
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
