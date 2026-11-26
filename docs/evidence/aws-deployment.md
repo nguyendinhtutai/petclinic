@@ -59,3 +59,15 @@ Gateway và billing gọi API GCP qua Cloud Run. Visits và appointments gọi c
 | Lượt khám và hóa đơn | Tạo lượt khám qua GCP, lập hóa đơn qua AWS, tải PDF và chặn hóa đơn trùng |
 
 Bản demo dùng một worker EKS và RDS một zone. CloudFront giữ cùng địa chỉ HTTPS trong lúc ứng dụng được cập nhật. Mất worker duy nhất vẫn có thể làm website gián đoạn đến khi worker thay thế và gateway sẵn sàng.
+
+## Đăng nhập nhân viên và giao diện mới
+
+Image gateway build từ commit `f88c1954b22d` đã rollout trên EKS với digest `sha256:0279141a6fd534abc3b1374f9646b5d8b7465183ef618e641e49e28221497311`. Tài khoản demo lưu tên đăng nhập và hash có salt trong Secret riêng của gateway.
+
+- Maven gateway đạt 6/6. Smoke Docker Compose đạt 7/7 qua API.
+- Chrome desktop và điện thoại tải được ảnh, đăng nhập, giữ phiên sau khi tải lại và đăng xuất. Kiểm tra local tạo được hồ sơ chủ nuôi từ giao diện sau khi đăng nhập.
+- Trên URL CloudFront, đăng nhập trả cookie `Secure`, `HttpOnly` và `SameSite=Strict`. Phiên đọc được dữ liệu chủ nuôi trên AWS và bác sĩ trên GCP. Gateway chặn đăng xuất thiếu CSRF token, hủy phiên khi đăng xuất hợp lệ và giữ trang QR công khai.
+
+Ảnh phòng khám được tạo bằng ImageGen. [Tệp ảnh trong gateway](../../services/gateway/src/main/resources/static/clinic-pets.jpg)
+
+> Photorealistic editorial website photograph for a modern veterinary clinic dashboard and staff login. A friendly golden retriever beside a gray tabby cat, both sitting naturally together on a low cream examination bench, centered slightly to the right. Soft sunny daylight from a clinic window, warm ivory walls and muted sage cabinets softly blurred, quiet calm mood. Natural fur, eye-level framing, premium photographic color with gentle green accents. Landscape 3:2 composition with the animals occupying the central two-thirds and with generous margins so the image can be cropped to a square. No people, no logos, no text, no watermark.
