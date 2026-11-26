@@ -35,4 +35,4 @@ Ba service dùng `ClusterIP`. Luồng tạo lượt khám và đặt lịch cầ
 
 ## HTTPS bằng hostname mặc định
 
-Deployment `petclinic-api-bridge` đã rollout trên GKE. Cloud Run `petclinic-api-edge` dùng Direct VPC egress để truy cập load balancer nội bộ của bridge. URL HTTPS `https://petclinic-api-edge-uo6houcirq-as.a.run.app` trả trạng thái `UP` cho health check. Ba tuyến bác sĩ, lượt khám và khung giờ đặt lịch đều trả HTTP 401 khi thiếu khóa API.
+Deployment `petclinic-api-bridge` đã rollout trên GKE. Cloud Run `petclinic-api-edge` dùng Direct VPC egress để truy cập load balancer nội bộ của bridge. URL HTTPS `https://petclinic-api-edge-uo6houcirq-as.a.run.app` trả trạng thái `UP` cho health check. Ba tuyến bác sĩ, lượt khám và khung giờ đặt lịch đều trả HTTP 401 khi thiếu khóa API. Yêu cầu `GET /api/vets` với khóa hợp lệ đọc được danh sách bác sĩ mẫu từ Cloud SQL qua Cloud Run.
