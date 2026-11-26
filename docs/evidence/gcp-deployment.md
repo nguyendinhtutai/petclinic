@@ -31,4 +31,8 @@ gcloud container clusters get-credentials petclinic-gke --region=asia-southeast1
 kubectl --context gke_petclinic-multicloud_asia-southeast1_petclinic-gke -n petclinic get deployments
 ```
 
-Ba service dùng `ClusterIP`. Luồng tạo lượt khám và đặt lịch cần endpoint `customers` trên AWS và cùng khóa API giữa hai cụm. Endpoint HTTPS công khai cần hostname và chứng chỉ cho Ingress. [Hướng dẫn cấu hình GCP](../gcp-setup.md)
+Ba service dùng `ClusterIP`. Luồng tạo lượt khám và đặt lịch cần endpoint `customers` trên AWS và cùng khóa API giữa hai cụm. [Hướng dẫn cấu hình GCP](../gcp-setup.md)
+
+## HTTPS bằng hostname mặc định
+
+Deployment `petclinic-api-bridge` đã rollout trên GKE. Cloud Run `petclinic-api-edge` dùng Direct VPC egress để truy cập load balancer nội bộ của bridge. URL HTTPS `https://petclinic-api-edge-uo6houcirq-as.a.run.app` trả trạng thái `UP` cho health check. Ba tuyến bác sĩ, lượt khám và khung giờ đặt lịch đều trả HTTP 401 khi thiếu khóa API.

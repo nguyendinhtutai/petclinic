@@ -35,3 +35,9 @@ curl --fail http://127.0.0.1:18083/actuator/health
 Các yêu cầu tạo lượt khám và đặt lịch cần `CUSTOMERS_URL` trỏ tới endpoint AWS thật. Dùng cùng giá trị `API_KEY` trong hai cluster để bật luồng đó. Áp dụng Ingress khi đã có hostname và chứng chỉ TLS.
 
 [Kết quả triển khai tại Singapore](evidence/gcp-deployment.md)
+
+## HTTPS khi nhóm chưa có tên miền
+
+Build [image bridge](../infra/gcp/bridge/Dockerfile) và push lên Artifact Registry. Điền image vào [manifest bridge](../k8s/gcp/api-bridge.yaml), điều chỉnh `loadBalancerSourceRanges` theo subnet VPC của Cloud Run rồi áp dụng vào GKE. Lấy IP của Service `petclinic-api-bridge` sau khi load balancer nội bộ sẵn sàng. [Load balancer nội bộ trên GKE](https://cloud.google.com/kubernetes-engine/docs/how-to/internal-load-balancing)
+
+Triển khai cùng image trên Cloud Run, dùng Direct VPC egress chế độ `private-ranges-only` tới subnet GKE. Đặt `VETS_UPSTREAM`, `VISITS_UPSTREAM` và `APPOINTMENTS_UPSTREAM` thành địa chỉ `IP:8080` của load balancer nội bộ. Cho phép gọi dịch vụ Cloud Run bằng HTTPS. Các API dữ liệu vẫn kiểm tra `X-API-Key` tại GKE. Điền hostname CloudFront vào `CUSTOMERS_URL` và khởi động lại `visits` và `appointments` để cập nhật cấu hình. [Direct VPC egress](https://cloud.google.com/run/docs/configuring/vpc-direct-vpc)
