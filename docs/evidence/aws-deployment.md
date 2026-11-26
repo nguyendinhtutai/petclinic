@@ -17,3 +17,21 @@ Ba image Linux amd64 đã được tải lên ECR với tag `a58dadbbc357`. Các
 Stack `petclinic-demo-sydney` tạo cụm `petclinic-eks` phiên bản Kubernetes 1.37 ở chế độ hỗ trợ tiêu chuẩn. `kubectl get nodes` xác nhận worker `c7i-flex.large` ở trạng thái `Ready`. CoreDNS có đủ hai replica sẵn sàng.
 
 Lượt tạo đầu tiên với `t3.medium` bị AWS Free Plan từ chối ở bước khởi chạy EC2. Stack cũ đã rollback và giữ một snapshot RDS theo chính sách `Snapshot`. Lượt tạo mới dùng `c7i-flex.large` x86_64 với 4 GiB RAM. EC2 xác nhận loại máy này đủ điều kiện Free Tier ở Sydney trước khi triển khai.
+
+## RDS và ứng dụng AWS
+
+Stack `petclinic-demo-sydney` ở trạng thái `CREATE_COMPLETE`. RDS PostgreSQL 16.13 chạy trên `db.t4g.micro` trong subnet riêng với mã hóa lưu trữ. Job khởi tạo đã tạo hai database `customers` và `billing` với role riêng. Secret tạm phục vụ khởi tạo đã được xóa.
+
+Các Deployment `customers`, `billing` và `gateway` ghim image theo digest từ ECR và sẵn sàng 1/1 replica. ALB nội bộ báo target healthy ở `/actuator/health`.
+
+Smoke qua port-forward của EKS đạt 7/7 mục.
+
+| Phép thử | Kết quả |
+| --- | --- |
+| Gateway health | `UP` |
+| Frontend | HTTP 200 |
+| API thiếu khóa | HTTP 401 |
+| Customers và RDS | Đọc được 4 chủ nuôi mẫu |
+| Billing và RDS | Đọc được 6 bảng giá mẫu |
+| QR | HTTP 200 và `image/png` |
+| Chi tiết khi visits chưa kết nối | Hồ sơ nội bộ và công khai cùng trả HTTP 200, `visitsAvailable=false` và danh sách lượt khám rỗng |
