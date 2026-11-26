@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: PetClinic HTTPS on the default CloudFront hostname with a private EKS origin
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetA:
+    Type: AWS::EC2::Subnet::Id
+  SubnetB:
+    Type: AWS::EC2::Subnet::Id
+  ClusterSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  CloudFrontPrefixList:
+    Type: String
+    AllowedPattern: 'pl-[a-f0-9]+'
+
+Resources:
+  OriginSecurity:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTP origin access from CloudFront
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixList
+
+  NodePortIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ClusterSecurityGroup
+      IpProtocol: tcp
+      FromPort: 30080
+      ToPort: 30080
+      SourceSecurityGroupId: !Ref OriginSecurity
+
+  Origin:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: internal
+      Type: application
+      Subnets: [!Ref SubnetA, !Ref SubnetB]
+      SecurityGroups: [!Ref OriginSecurity]
+
+  GatewayTargets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: instance
+      Protocol: HTTP
+      Port: 30080
+      HealthCheckPath: /actuator/health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: '200'
+
+  OriginListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Origin
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref GatewayTargets
+
+  PrivateOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    DependsOn: OriginListener
+    Properties:
+      VpcOriginEndpointConfig:
+        Arn: !Ref Origin
+        Name: petclinic-private-origin
+        HTTPPort: 80
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+
+  Website:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: PetClinic demo web
+        HttpVersion: http2
+        DefaultRootObject: index.html
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: petclinic-private-alb
+            DomainName: !GetAtt Origin.DNSName
+            VpcOriginConfig:
+              VpcOriginId: !GetAtt PrivateOrigin.Id
+        DefaultCacheBehavior:
+          TargetOriginId: petclinic-private-alb
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          Compress: true
+
+Outputs:
+  GatewayTargetGroup:
+    Value: !Ref GatewayTargets
+  WebHostname:
+    Value: !GetAtt Website.DomainName
+  DistributionId:
+    Value: !Ref Website

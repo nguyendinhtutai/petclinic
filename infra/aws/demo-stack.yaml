@@ -15,7 +15,7 @@ Parameters:
     AllowedPattern: '16\.[0-9]+'
   WorkerInstanceType:
     Type: String
-    Default: t3.medium
+    Default: c7i-flex.large
 
 Resources:
   Network:
