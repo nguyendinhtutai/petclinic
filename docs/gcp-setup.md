@@ -17,3 +17,21 @@ kubectl --context "$GCP_CONTEXT" -n petclinic describe ingress petclinic-gcp
 ```
 
 Chờ Ingress nhận IP và các backend healthy. Kiểm tra DNS và certificate trước khi chạy [bài kiểm tra kết nối](connectivity-test.md).
+
+## Kiểm tra GCP trước khi nối hai cloud
+
+Với cluster dùng endpoint DNS và xác thực IAM, lấy cấu hình `kubectl` bằng `gcloud container clusters get-credentials CLUSTER --region=REGION --project=PROJECT --dns-endpoint`. [Truy cập GKE bằng kubectl](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl)
+
+Với Cloud SQL dung lượng nhỏ, ConfigMap đặt tối đa bốn kết nối Hikari trên mỗi pod và giữ một kết nối chờ. Dùng `ClusterIP` trong giai đoạn kiểm tra nội bộ. Chạy các lệnh sau ở hai terminal để xác minh service vets đã kết nối PostgreSQL.
+
+```bash
+kubectl --context "$GCP_CONTEXT" -n petclinic port-forward service/vets 18083:8083
+```
+
+```bash
+curl --fail http://127.0.0.1:18083/actuator/health
+```
+
+Các yêu cầu tạo lượt khám và đặt lịch cần `CUSTOMERS_URL` trỏ tới endpoint AWS thật. Dùng cùng giá trị `API_KEY` trong hai cluster để bật luồng đó. Áp dụng Ingress khi đã có hostname và chứng chỉ TLS.
+
+[Kết quả triển khai tại Singapore](evidence/gcp-deployment.md)

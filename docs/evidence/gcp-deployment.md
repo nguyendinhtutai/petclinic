@@ -1,0 +1,34 @@
+# Triển khai phần GCP tại Singapore
+
+Ngày 26/11/2026, giờ UTC+07. Project `petclinic-multicloud`, vùng `asia-southeast1`. Image được build từ commit `a58dadbbc357`.
+
+| Tài nguyên | Kết quả |
+| --- | --- |
+| GKE `petclinic-gke` | Autopilot ở trạng thái RUNNING. Control plane dùng endpoint DNS và xác thực IAM |
+| Cloud SQL `petclinic-postgres` | PostgreSQL 16 Enterprise, `db-f1-micro`, 10 GiB SSD, IP riêng và TLS bắt buộc |
+| Artifact Registry `petclinic` | Có ba image `vets`, `visits` và `appointments` với tag `a58dadbbc357` |
+| Namespace `petclinic` | Ba Deployment ghim image theo digest, mỗi Deployment sẵn sàng 1/1 replica |
+| Database | `vets`, `visits` và `appointments` có role riêng. Database appointments đã cài `btree_gist` |
+
+Tài khoản node GKE có quyền đọc Artifact Registry ở cấp repository. Khóa API và mật khẩu ứng dụng nằm trong Kubernetes Secret. Job PostgreSQL đã hoàn thành và Secret bootstrap đã được xóa.
+
+## Kiểm thử
+
+Smoke test qua port-forward của Kubernetes đạt 7/7 mục.
+
+| Phép thử | Kết quả |
+| --- | --- |
+| `/actuator/health` trên từng service | Cả ba trả `UP` |
+| `GET /api/vets` thiếu khóa | HTTP 401 |
+| `GET /api/vets` với khóa | 4 bác sĩ mẫu từ Cloud SQL |
+| `GET /api/visits?petId=1` | Đọc được lịch sử khám mẫu |
+| `GET /api/appointments/available` | Trả 18 khung giờ trống cho ngày thử |
+
+Để kiểm tra Deployment trong project này bằng tài khoản đã có quyền IAM, chạy:
+
+```bash
+gcloud container clusters get-credentials petclinic-gke --region=asia-southeast1 --project=petclinic-multicloud --dns-endpoint
+kubectl --context gke_petclinic-multicloud_asia-southeast1_petclinic-gke -n petclinic get deployments
+```
+
+Ba service dùng `ClusterIP`. Luồng tạo lượt khám và đặt lịch cần endpoint `customers` trên AWS và cùng khóa API giữa hai cụm. Endpoint HTTPS công khai cần hostname và chứng chỉ cho Ingress. [Hướng dẫn cấu hình GCP](../gcp-setup.md)
