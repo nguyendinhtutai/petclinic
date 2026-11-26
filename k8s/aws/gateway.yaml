@@ -37,6 +37,18 @@ spec:
                 secretKeyRef:
                   name: petclinic-secret
                   key: API_KEY
+            - name: CLINIC_LOGIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-login
+                  key: CLINIC_LOGIN_USERNAME
+                  optional: true
+            - name: CLINIC_LOGIN_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-login
+                  key: CLINIC_LOGIN_PASSWORD_HASH
+                  optional: true
           resources:
             requests:
               cpu: 100m

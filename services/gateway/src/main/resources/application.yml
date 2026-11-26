@@ -1,7 +1,18 @@
 server:
   port: ${SERVER_PORT}
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        name: PETCLINIC_SESSION
+        http-only: true
+        same-site: strict
+        secure: ${CLINIC_SESSION_SECURE:true}
 clinic:
   api-key: ${API_KEY}
+  login-username: ${CLINIC_LOGIN_USERNAME:}
+  login-password-hash: ${CLINIC_LOGIN_PASSWORD_HASH:}
   customers-url: ${CUSTOMERS_URL}
   vets-url: ${VETS_URL}
   visits-url: ${VISITS_URL}

@@ -100,6 +100,9 @@ services:
     environment:
       SERVER_PORT: "8080"
       API_KEY: ${API_KEY:?Set API_KEY}
+      CLINIC_LOGIN_USERNAME: ${CLINIC_LOGIN_USERNAME:-}
+      CLINIC_LOGIN_PASSWORD_HASH: ${CLINIC_LOGIN_PASSWORD_HASH:-}
+      CLINIC_SESSION_SECURE: "false"
       TZ: Asia/Ho_Chi_Minh
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
       CUSTOMERS_URL: http://customers:8081

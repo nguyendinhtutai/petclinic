@@ -4,7 +4,10 @@ Chạy trên môi trường demo được cấp quyền. Smoke kiểm tra khóa,
 
 | Kiểm tra | Kỳ vọng |
 | --- | --- |
-| GET /api/owners thiếu hoặc sai X-API-Key | 401 UNAUTHORIZED |
+| GET /api/owners thiếu cả phiên và X-API-Key, hoặc gửi khóa sai | 401 UNAUTHORIZED |
+| Đăng nhập với tên và mật khẩu hợp lệ | Cookie `PETCLINIC_SESSION` trên HTTPS có `Secure`, `HttpOnly` và `SameSite=Strict` |
+| Ghi dữ liệu bằng cookie phiên thiếu X-CSRF-Token | 403 FORBIDDEN |
+| Đăng xuất rồi dùng lại cookie phiên | 401 UNAUTHORIZED |
 | GET /api/public/pets/PET-000001 không có khóa | 200. Payload loại thông tin chủ nuôi và ID nội bộ |
 | GET /actuator/health không có khóa | 200 khi service healthy |
 | Secret mẫu | Chỉ chứa CHANGE_ME. Áp dụng Secret riêng trên từng cluster |

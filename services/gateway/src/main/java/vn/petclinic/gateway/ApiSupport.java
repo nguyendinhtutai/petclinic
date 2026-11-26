@@ -63,24 +63,46 @@ class ApiKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getServletPath();
-        if (path.isEmpty()) path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+        String path = path(request);
         if (path.startsWith("/api/public/")) return true;
         return !(path.equals("/api") || path.startsWith("/api/"));
+    }
+
+    private String path(HttpServletRequest request) {
+        String path = request.getServletPath();
+        return path.isEmpty() ? UrlPathHelper.defaultInstance.getPathWithinApplication(request) : path;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
+        if (request.getMethod().equals("POST") && path(request).equals("/api/auth/login")) {
+            chain.doFilter(request, response);
+            return;
+        }
         String provided = request.getHeader("X-API-Key");
-        if (provided == null || !MessageDigest.isEqual(expected, provided.getBytes(StandardCharsets.UTF_8))) {
-            response.setStatus(401);
-            response.setContentType("application/json");
-            json.writeValue(response.getOutputStream(), new ApiError("UNAUTHORIZED", "Khóa API bị thiếu hoặc không hợp lệ."));
+        if (provided != null && MessageDigest.isEqual(expected, provided.getBytes(StandardCharsets.UTF_8))) {
+            chain.doFilter(request, response);
+            return;
+        }
+        var session = ClinicSession.current(request);
+        if (provided != null || session == null) {
+            reject(response, 401, "UNAUTHORIZED", "Vui lòng đăng nhập hoặc cung cấp khóa API hợp lệ.");
+            return;
+        }
+        if (!request.getMethod().equals("GET") && !request.getMethod().equals("HEAD")
+                && !session.acceptsCsrfToken(request.getHeader("X-CSRF-Token"))) {
+            reject(response, 403, "FORBIDDEN", "Không xác minh được yêu cầu của phiên đăng nhập.");
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private void reject(HttpServletResponse response, int status, String code, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        json.writeValue(response.getOutputStream(), new ApiError(code, message));
     }
 }
 
