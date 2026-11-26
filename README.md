@@ -2,6 +2,12 @@
 
 Ứng dụng quản lý phòng khám thú y. Gateway, customers và billing chạy trên AWS. Vets, visits và appointments chạy trên GCP. Sáu project Spring Boot build độc lập bằng Maven Wrapper, dùng Java 17. Gateway phục vụ giao diện HTML, CSS và JavaScript.
 
+## Bản demo online
+
+Bản demo dùng HTTPS trên hostname mặc định của CloudFront. Các chức năng quản lý yêu cầu khóa API của nhóm. Hồ sơ QR mẫu có thể mở trực tiếp. [Mở PetClinic](https://dzt96yve7nhex.cloudfront.net/) · [Hồ sơ thú cưng mẫu](https://dzt96yve7nhex.cloudfront.net/pet/PET-000001)
+
+Smoke qua website đạt 7/7, gồm đọc dữ liệu từ hai cloud, đặt lịch và tải hóa đơn PDF. [Kết quả AWS](docs/evidence/aws-deployment.md) · [Kết quả GCP](docs/evidence/gcp-deployment.md)
+
 ## Chạy local
 
 Cần Docker Desktop hoặc Docker Engine có Compose. Chạy tại Git root. Ví dụ dưới đây dùng Git Bash, Linux hoặc macOS.

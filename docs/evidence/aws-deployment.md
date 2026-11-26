@@ -41,3 +41,21 @@ Smoke qua port-forward của EKS đạt 7/7 mục.
 Stack `petclinic-edge` ở trạng thái `CREATE_COMPLETE`. CloudFront phục vụ [website PetClinic](https://dzt96yve7nhex.cloudfront.net/) qua VPC origin và ALB nội bộ. Auto Scaling đăng ký worker vào target group của ALB. ALB kiểm tra sức khỏe gateway trước khi định tuyến.
 
 Qua URL công khai, trang chính và trang `/pet.html?code=PET-000001` trả HTTP 200. `/actuator/health` trả `UP`. Tuyến `/api/owners` trả HTTP 401 khi thiếu khóa API.
+
+## Kiểm thử hai chiều
+
+Gateway và billing gọi API GCP qua Cloud Run. Visits và appointments gọi customers AWS qua CloudFront. Hai cụm đã nạp cùng khóa API từ Secret của từng cụm. PostgreSQL ở cả hai cloud tiếp tục dùng địa chỉ riêng.
+
+`tests/smoke-test.sh` chạy trên URL CloudFront đạt 7/7 mục.
+
+| Phép thử | Kết quả |
+| --- | --- |
+| Health và frontend | Gateway `UP`, trang chính và trang QR tải được |
+| Xác thực và tìm chủ nuôi | HTTP 401 cho khóa sai hoặc thiếu. Tìm được chủ nuôi theo tên tiếng Việt |
+| Bác sĩ | Đọc dữ liệu GCP từ gateway AWS |
+| QR | Tải PNG và chuyển hướng đến trang hồ sơ. Giải mã PNG riêng bằng ZXing xác nhận URL HTTPS CloudFront |
+| Chi tiết thú cưng | Hồ sơ nội bộ và công khai đều có lịch sử khám từ GCP. Hồ sơ công khai chỉ hiển thị dữ liệu được phép |
+| Đặt lịch | Tạo lịch HTTP 201, chặn đặt trùng HTTP 409 rồi hủy lịch thử |
+| Lượt khám và hóa đơn | Tạo lượt khám qua GCP, lập hóa đơn qua AWS, tải PDF và chặn hóa đơn trùng |
+
+Bản demo dùng một worker EKS và RDS một zone. CloudFront giữ cùng địa chỉ HTTPS trong lúc ứng dụng được cập nhật. Mất worker duy nhất vẫn có thể làm website gián đoạn đến khi worker thay thế và gateway sẵn sàng.

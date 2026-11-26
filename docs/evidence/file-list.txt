@@ -1,4 +1,4 @@
-File mới (145)
+File mới (154)
 .gitattributes
 .github/pull_request_template.md
 docs/api-contract.md
@@ -7,21 +7,30 @@ docs/aws-setup.md
 docs/connectivity-test.md
 docs/conventions.md
 docs/evidence/.gitkeep
+docs/evidence/aws-deployment.md
 docs/evidence/file-list.txt
+docs/evidence/gcp-deployment.md
 docs/evidence/local-verification.md
 docs/gcp-setup.md
 docs/images.md
 docs/sample-data.md
 docs/security-test.md
 infra/aws/README.md
+infra/aws/bootstrap.sql
+infra/aws/demo-stack.yaml
+infra/aws/edge-stack.yaml
 infra/gcp/README.md
+infra/gcp/bridge/Dockerfile
+infra/gcp/bridge/default.conf.template
 k8s/aws/billing.yaml
 k8s/aws/configmap.yaml
 k8s/aws/customers.yaml
+k8s/aws/gateway-origin.yaml
 k8s/aws/gateway.yaml
 k8s/aws/ingress.yaml
 k8s/aws/namespace.yaml
 k8s/aws/secret.example.yaml
+k8s/gcp/api-bridge.yaml
 k8s/gcp/appointments.yaml
 k8s/gcp/configmap.yaml
 k8s/gcp/ingress.yaml
