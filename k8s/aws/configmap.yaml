@@ -14,4 +14,6 @@ data:
   APPOINTMENTS_URL: "https://gcp-api.example.com"
   BILLING_URL: "http://billing:8085"
   TZ: Asia/Ho_Chi_Minh
+  SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"

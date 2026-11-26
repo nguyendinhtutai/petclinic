@@ -21,6 +21,20 @@ docker compose --env-file tools/local/.env.example -f tools/local/docker-compose
 
 ## Triển khai
 
+### Hạ tầng demo CloudFormation
+
+[Mẫu CloudFormation](../infra/aws/demo-stack.yaml) tạo VPC ở hai Availability Zone, EKS với một worker và RDS PostgreSQL 16 trong subnet riêng. Worker dùng subnet công khai để kéo image. Endpoint quản trị EKS chỉ cho phép IP của máy triển khai và các kết nối nội bộ VPC.
+
+```bash
+aws cloudformation deploy --stack-name petclinic-demo --template-file infra/aws/demo-stack.yaml \
+  --profile petclinic-aws --region "$AWS_REGION" --capabilities CAPABILITY_IAM \
+  --parameter-overrides ZoneA="$ZONE_A" ZoneB="$ZONE_B" OperatorCidr="$OPERATOR_IPV4/32" PostgresVersion="$POSTGRES_VERSION"
+```
+
+Chọn hai zone khác nhau trong `AWS_REGION` và bản PostgreSQL 16 có hỗ trợ ở vùng đó. RDS quản lý mật khẩu quản trị trong Secrets Manager. Chạy [SQL khởi tạo](../infra/aws/bootstrap.sql) từ VPC với tài khoản quản trị để tạo hai database và role của ứng dụng. Lấy hai mật khẩu role qua biến môi trường từ Kubernetes Secret. ConfigMap quy định tối đa bốn kết nối Hikari trên mỗi pod.
+
+### Ứng dụng và HTTPS
+
 1. Dùng EKS với IP pod từ VPC và AWS Load Balancer Controller có IAM phù hợp. Chuẩn bị subnet công khai ở ít nhất hai Availability Zone cho ALB và node có quyền pull ECR. Các manifest dùng IngressClass `alb`. [AWS Load Balancer Controller](https://docs.aws.amazon.com/eks/latest/userguide/aws-load-balancer-controller.html)
 2. Tạo RDS PostgreSQL 16 ở subnet riêng. Cho phép TCP 5432 từ security group của các node hoặc pod EKS, theo mô hình mạng đã chọn. Tạo database `customers` và `billing`, mỗi database do một tài khoản của service sở hữu với quyền tạo bảng và sequence cho Flyway. Điền DNS thực của RDS vào ConfigMap. [TLS trên RDS PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
 3. Chuẩn bị ACM certificate bao phủ domain frontend và domain customers. Điền ARN vào Ingress. Đặt `PUBLIC_DOMAIN` thành hostname frontend và điền domain GCP vào ba URL upstream tương ứng trong ConfigMap. [ALB Ingress](https://docs.aws.amazon.com/eks/latest/userguide/alb-ingress.html)

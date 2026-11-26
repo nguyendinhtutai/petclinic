@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: PetClinic demo EKS and private PostgreSQL in one AWS region
+
+Parameters:
+  ZoneA:
+    Type: AWS::EC2::AvailabilityZone::Name
+  ZoneB:
+    Type: AWS::EC2::AvailabilityZone::Name
+  OperatorCidr:
+    Type: String
+    Description: Public IPv4 address of the kubectl client as a /32
+    AllowedPattern: '([0-9]{1,3}\.){3}[0-9]{1,3}/32'
+  PostgresVersion:
+    Type: String
+    AllowedPattern: '16\.[0-9]+'
+  WorkerInstanceType:
+    Type: String
+    Default: t3.medium
+
+Resources:
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.80.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - {Key: Name, Value: petclinic-vpc}
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  InternetAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Network
+      InternetGatewayId: !Ref InternetGateway
+  InternetRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Network
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetAttachment
+    Properties:
+      RouteTableId: !Ref InternetRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Ref ZoneA
+      CidrBlock: 10.80.0.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - {Key: Name, Value: petclinic-public-a}
+        - {Key: kubernetes.io/role/elb, Value: '1'}
+  PublicB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Ref ZoneB
+      CidrBlock: 10.80.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - {Key: Name, Value: petclinic-public-b}
+        - {Key: kubernetes.io/role/elb, Value: '1'}
+  PublicRoutingA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicA
+      RouteTableId: !Ref InternetRoutes
+  PublicRoutingB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicB
+      RouteTableId: !Ref InternetRoutes
+
+  DatabaseA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Ref ZoneA
+      CidrBlock: 10.80.10.0/24
+      Tags:
+        - {Key: Name, Value: petclinic-database-a}
+  DatabaseB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Ref ZoneB
+      CidrBlock: 10.80.11.0/24
+      Tags:
+        - {Key: Name, Value: petclinic-database-b}
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private PetClinic PostgreSQL subnets
+      SubnetIds: [!Ref DatabaseA, !Ref DatabaseB]
+
+  ClusterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: eks.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonEKSClusterPolicy'
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonEKS_CNI_Policy'
+
+  Cluster:
+    Type: AWS::EKS::Cluster
+    Properties:
+      Name: petclinic-eks
+      RoleArn: !GetAtt ClusterRole.Arn
+      AccessConfig:
+        AuthenticationMode: API_AND_CONFIG_MAP
+        BootstrapClusterCreatorAdminPermissions: true
+      UpgradePolicy:
+        SupportType: STANDARD
+      ResourcesVpcConfig:
+        EndpointPrivateAccess: true
+        EndpointPublicAccess: true
+        PublicAccessCidrs: [!Ref OperatorCidr]
+        SubnetIds: [!Ref PublicA, !Ref PublicB]
+
+  WorkerLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              Encrypted: true
+              VolumeSize: 20
+              VolumeType: gp3
+              DeleteOnTermination: true
+  Workers:
+    Type: AWS::EKS::Nodegroup
+    DependsOn: [InternetRoute, PublicRoutingA, PublicRoutingB]
+    Properties:
+      ClusterName: !Ref Cluster
+      NodegroupName: petclinic-demo
+      NodeRole: !GetAtt WorkerRole.Arn
+      Subnets: [!Ref PublicA, !Ref PublicB]
+      AmiType: AL2023_x86_64_STANDARD
+      CapacityType: ON_DEMAND
+      InstanceTypes: [!Ref WorkerInstanceType]
+      ScalingConfig:
+        DesiredSize: 1
+        MinSize: 1
+        MaxSize: 1
+      LaunchTemplate:
+        Id: !Ref WorkerLaunchTemplate
+        Version: !GetAtt WorkerLaunchTemplate.LatestVersionNumber
+
+  DatabaseSecurity:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL from the PetClinic EKS cluster
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !GetAtt Cluster.ClusterSecurityGroupId
+
+  Postgres:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: petclinic-postgres
+      Engine: postgres
+      EngineVersion: !Ref PostgresVersion
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: '20'
+      StorageType: gp3
+      StorageEncrypted: true
+      Port: 5432
+      MasterUsername: petclinicadmin
+      ManageMasterUserPassword: true
+      BackupRetentionPeriod: 1
+      PubliclyAccessible: false
+      MultiAZ: false
+      AutoMinorVersionUpgrade: true
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseSecurity]
+
+Outputs:
+  ClusterName:
+    Value: !Ref Cluster
+  VpcId:
+    Value: !Ref Network
+  DatabaseEndpoint:
+    Value: !GetAtt Postgres.Endpoint.Address
