@@ -35,3 +35,9 @@ Smoke qua port-forward của EKS đạt 7/7 mục.
 | Billing và RDS | Đọc được 6 bảng giá mẫu |
 | QR | HTTP 200 và `image/png` |
 | Chi tiết khi visits chưa kết nối | Hồ sơ nội bộ và công khai cùng trả HTTP 200, `visitsAvailable=false` và danh sách lượt khám rỗng |
+
+## Website HTTPS
+
+Stack `petclinic-edge` ở trạng thái `CREATE_COMPLETE`. CloudFront phục vụ [website PetClinic](https://dzt96yve7nhex.cloudfront.net/) qua VPC origin và ALB nội bộ. Auto Scaling đăng ký worker vào target group của ALB. ALB kiểm tra sức khỏe gateway trước khi định tuyến.
+
+Qua URL công khai, trang chính và trang `/pet.html?code=PET-000001` trả HTTP 200. `/actuator/health` trả `UP`. Tuyến `/api/owners` trả HTTP 401 khi thiếu khóa API.
