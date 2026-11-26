@@ -1,9 +1,12 @@
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const form = (id) => $("#" + id);
 const notice = $("#notice");
+const dashboard = $("#dashboard");
+const loginScreen = $("#login-screen");
+const loginNotice = $("#login-notice");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const clock = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
-let apiKey = "";
+let session;
 let qrUrl;
 let selectionVersion = 0;
 let loadVersion = 0;
@@ -16,18 +19,27 @@ function element(tag, text, className) {
 }
 
 function message(text, error = false) {
-  notice.textContent = text;
-  notice.hidden = !text;
-  notice.dataset.error = String(error);
+  const target = dashboard.hidden ? loginNotice : notice;
+  target.textContent = text;
+  target.hidden = !text;
+  target.dataset.error = String(error);
 }
 
 async function api(path, { method = "GET", body, binary = false } = {}) {
-  if (!apiKey) throw new Error("Nhập khóa API để kết nối.");
-  const headers = { "X-API-Key": apiKey };
+  const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch("/api" + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (session && method !== "GET" && method !== "HEAD") headers["X-CSRF-Token"] = session.csrfToken;
+  const response = await fetch("/api" + path, {
+    method, headers, credentials: "same-origin", cache: "no-store",
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && session && path !== "/auth/login") {
+      session = undefined;
+      dashboard.hidden = true;
+      location.reload();
+    }
     throw Object.assign(new Error(data.message || "Yêu cầu thất bại."), { status: response.status, code: data.error });
   }
   return binary ? response.blob() : response.status === 204 ? null : response.json();
@@ -250,6 +262,7 @@ function showInvoice(invoice) {
 const views = { home: async () => {}, owners: loadOwners, vets: loadVets, pets: loadPets, appointments: loadBooking, billing: loadBilling };
 
 async function navigate() {
+  if (!session) return;
   const anchor = location.hash.slice(1);
   const name = Object.hasOwn(views, anchor) ? anchor : "home";
   const current = ++loadVersion;
@@ -266,11 +279,36 @@ async function navigate() {
   }
 }
 
-onSubmit("access-form", async () => {
-  apiKey = $("#api-key").value.trim();
-  await api("/vets");
-  await navigate();
-  if (notice.hidden) message("Đã kết nối.");
+function enterDashboard(identity) {
+  session = identity;
+  loginScreen.hidden = true;
+  dashboard.hidden = false;
+  form("logout-form").hidden = false;
+  $("#staff-name").textContent = identity.username;
+  return navigate();
+}
+
+async function restoreSession() {
+  try {
+    await enterDashboard(await api("/auth/session"));
+  } catch (error) {
+    loginScreen.hidden = false;
+    if (error.status !== 401) message("Không thể kiểm tra phiên. Bạn có thể thử đăng nhập.", true);
+  }
+}
+
+onSubmit("login-form", async (target) => {
+  const body = { username: value(target, "username").trim(), password: value(target, "password") };
+  try {
+    await enterDashboard(await api("/auth/login", { method: "POST", body }));
+  } finally {
+    target.elements.password.value = "";
+  }
+});
+onSubmit("logout-form", async () => {
+  await api("/auth/logout", { method: "POST" });
+  dashboard.hidden = true;
+  location.reload();
 });
 onSubmit("owner-search", (target) => loadOwners(value(target, "q")));
 onSubmit("owner-add", async (target) => {
@@ -330,4 +368,7 @@ onSubmit("invoice", async (target) => {
 });
 onSubmit("invoice-find", async (target) => showInvoice(await api("/invoices/" + value(target, "id"))));
 window.addEventListener("hashchange", navigate);
-navigate();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && session) location.reload();
+});
+restoreSession();

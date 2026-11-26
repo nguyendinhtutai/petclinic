@@ -4,21 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=login">
+  <script type="module" src="/app.js?v=login"></script>
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="#home"><span class="mark" aria-hidden="true">PC</span> PetClinic</a>
-    <form id="access-form" class="access">
-      <label for="api-key">Khóa API</label>
-      <input id="api-key" type="password" autocomplete="off" required>
-      <button type="submit" class="secondary">Kết nối</button>
+    <a class="brand" href="#home">
+      <span class="mark" aria-hidden="true">PC</span>
+      <span>PetClinic<small>Phòng khám thú y</small></span>
+    </a>
+    <form id="logout-form" class="access" hidden>
+      <span id="staff-name"></span>
+      <button type="submit" class="secondary">Đăng xuất</button>
     </form>
   </header>
-  <div class="layout">
+  <main id="login-screen" class="login-screen" hidden>
+    <form id="login-form" class="login-form">
+      <h1>Đăng nhập phòng khám</h1>
+      <p id="login-notice" class="warning" role="alert" hidden></p>
+      <label>Tên đăng nhập
+        <input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="80" required>
+      </label>
+      <label>Mật khẩu
+        <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+      </label>
+      <button type="submit">Đăng nhập</button>
+    </form>
+    <img class="login-photo" src="/clinic-pets.jpg" alt="Một chú chó golden retriever ngồi cạnh mèo mướp tại phòng khám">
+  </main>
+  <div id="dashboard" class="layout" hidden>
     <nav aria-label="Điều hướng chính">
-      <a href="#home">Trang chủ</a>
+      <a href="#home">Tổng quan</a>
       <a href="#owners">Chủ nuôi</a>
       <a href="#vets">Bác sĩ</a>
       <a href="#pets">Hồ sơ thú cưng</a>
@@ -29,12 +45,17 @@
       <p id="notice" role="status" aria-live="polite" hidden></p>
       <section id="home" class="panel">
         <div class="intro">
-          <div><h1>Phòng khám thú y</h1><p>Quản lý hồ sơ, lịch hẹn và hóa đơn của phòng khám.</p></div>
+          <div>
+            <h1>Quản lý phòng khám</h1>
+            <p>Theo dõi hồ sơ thú cưng, đặt lịch khám và lập hóa đơn.</p>
+            <a class="primary-link" href="#appointments">Xem lịch hẹn <span aria-hidden="true">→</span></a>
+          </div>
+          <img src="/clinic-pets.jpg" alt="" width="900" height="600">
         </div>
         <div class="quick-links">
-          <a href="#owners"><strong>Chủ nuôi</strong><span>Thêm chủ nuôi và tạo mã QR thú cưng</span></a>
-          <a href="#appointments"><strong>Lịch hẹn</strong><span>Tìm khung giờ và đặt lịch khám</span></a>
-          <a href="#billing"><strong>Hóa đơn</strong><span>Lập và tải hóa đơn PDF</span></a>
+          <a href="#owners"><strong>Chủ nuôi <span aria-hidden="true">↗</span></strong><span>Tìm hồ sơ hoặc thêm chủ nuôi.</span></a>
+          <a href="#pets"><strong>Hồ sơ thú cưng <span aria-hidden="true">↗</span></strong><span>Tra cứu thú cưng và lịch sử khám.</span></a>
+          <a href="#billing"><strong>Hóa đơn <span aria-hidden="true">↗</span></strong><span>Lập hóa đơn và tải PDF.</span></a>
         </div>
       </section>
       <section id="owners" class="panel" hidden>

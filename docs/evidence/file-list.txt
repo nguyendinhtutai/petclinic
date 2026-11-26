@@ -1,4 +1,4 @@
-File mới (154)
+File mới (156)
 .gitattributes
 .github/pull_request_template.md
 docs/api-contract.md
@@ -103,10 +103,12 @@ services/gateway/pom.xml
 services/gateway/README.md
 services/gateway/src/main/java/vn/petclinic/gateway/ApiSupport.java
 services/gateway/src/main/java/vn/petclinic/gateway/Application.java
+services/gateway/src/main/java/vn/petclinic/gateway/ClinicLogin.java
 services/gateway/src/main/java/vn/petclinic/gateway/GatewayController.java
 services/gateway/src/main/java/vn/petclinic/gateway/Upstream.java
 services/gateway/src/main/resources/application.yml
 services/gateway/src/main/resources/static/app.js
+services/gateway/src/main/resources/static/clinic-pets.jpg
 services/gateway/src/main/resources/static/index.html
 services/gateway/src/main/resources/static/pet.html
 services/gateway/src/main/resources/static/public.js
