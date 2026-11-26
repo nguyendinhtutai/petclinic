@@ -1,0 +1,31 @@
+server {
+    listen 8080;
+    server_name _;
+
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 6s;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+
+    location = /actuator/health {
+        default_type application/json;
+        return 200 '{"status":"UP"}';
+    }
+
+    location ~ ^/api/vets(?:/|$) {
+        proxy_pass http://${VETS_UPSTREAM};
+    }
+
+    location ~ ^/api/visits(?:/|$) {
+        proxy_pass http://${VISITS_UPSTREAM};
+    }
+
+    location ~ ^/api/appointments(?:/|$) {
+        proxy_pass http://${APPOINTMENTS_UPSTREAM};
+    }
+
+    location / {
+        default_type application/json;
+        return 404 '{"error":"NOT_FOUND","message":"Không tìm thấy đường dẫn."}';
+    }
+}

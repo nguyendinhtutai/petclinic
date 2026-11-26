@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: petclinic-api-bridge
+  namespace: petclinic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: petclinic-api-bridge
+  template:
+    metadata:
+      labels:
+        app: petclinic-api-bridge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: REGION-docker.pkg.dev/PROJECT/petclinic/api-bridge:v1
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - {name: VETS_UPSTREAM, value: 'vets:8083'}
+            - {name: VISITS_UPSTREAM, value: 'visits:8082'}
+            - {name: APPOINTMENTS_UPSTREAM, value: 'appointments:8084'}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: petclinic-api-bridge
+  namespace: petclinic
+  annotations:
+    networking.gke.io/load-balancer-type: "Internal"
+spec:
+  type: LoadBalancer
+  loadBalancerSourceRanges:
+    - 10.60.0.0/24
+  selector:
+    app: petclinic-api-bridge
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
