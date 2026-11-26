@@ -71,3 +71,11 @@ Image gateway build từ commit `f88c1954b22d` đã rollout trên EKS với dige
 Ảnh phòng khám được tạo bằng ImageGen. [Tệp ảnh trong gateway](../../services/gateway/src/main/resources/static/clinic-pets.jpg)
 
 > Photorealistic editorial website photograph for a modern veterinary clinic dashboard and staff login. A friendly golden retriever beside a gray tabby cat, both sitting naturally together on a low cream examination bench, centered slightly to the right. Soft sunny daylight from a clinic window, warm ivory walls and muted sage cabinets softly blurred, quiet calm mood. Natural fur, eye-level framing, premium photographic color with gentle green accents. Landscape 3:2 composition with the animals occupying the central two-thirds and with generous margins so the image can be cropped to a square. No people, no logos, no text, no watermark.
+
+## Trang chủ và đăng ký hai loại tài khoản
+
+Customers và gateway từ commit `5b41fbc317c6` đã rollout trên EKS. Flyway đã áp dụng migration V3 để lưu tài khoản trên RDS riêng.
+
+- Gateway và customers đạt 11/11 bài kiểm thử Maven. Smoke Docker Compose đạt 7/7.
+- Chrome local xác nhận đăng ký người dùng, chặn tên trùng, giới hạn hồ sơ theo tài khoản, đăng ký shop, duyệt từ tài khoản quản trị và đăng nhập lại để nhận quyền. Trang chủ và biểu mẫu dùng được trên điện thoại.
+- CloudFront trả trang chủ, ảnh và hai lối đăng nhập. Gateway từ chối đăng ký thiếu thông tin, từ chối đăng nhập sai và chặn truy cập hồ sơ riêng khi chưa đăng nhập. Hồ sơ QR vẫn đọc được lịch sử khám từ GCP. Kiểm thử online dùng yêu cầu không tạo dữ liệu.
