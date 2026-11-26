@@ -1,4 +1,4 @@
-File mới (156)
+File mới (158)
 .gitattributes
 .github/pull_request_template.md
 docs/api-contract.md
@@ -83,6 +83,7 @@ services/customers/pom.xml
 services/customers/README.md
 services/customers/src/main/java/vn/petclinic/customers/ApiSupport.java
 services/customers/src/main/java/vn/petclinic/customers/Application.java
+services/customers/src/main/java/vn/petclinic/customers/ClinicAccounts.java
 services/customers/src/main/java/vn/petclinic/customers/CustomersController.java
 services/customers/src/main/java/vn/petclinic/customers/Owner.java
 services/customers/src/main/java/vn/petclinic/customers/Pet.java
@@ -92,6 +93,7 @@ services/customers/src/main/java/vn/petclinic/customers/Repositories.java
 services/customers/src/main/resources/application.yml
 services/customers/src/main/resources/db/migration/V1__customers.sql
 services/customers/src/main/resources/db/migration/V2__sample_pets.sql
+services/customers/src/main/resources/db/migration/V3__clinic_accounts.sql
 services/customers/src/test/java/vn/petclinic/customers/CustomersTest.java
 services/customers/src/test/java/vn/petclinic/customers/PetCodeTest.java
 services/gateway/.dockerignore

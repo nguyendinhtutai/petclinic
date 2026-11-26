@@ -4,23 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
-  <link rel="stylesheet" href="/styles.css?v=login">
-  <script type="module" src="/app.js?v=login"></script>
+  <link rel="stylesheet" href="/styles.css?v=portals">
+  <script type="module" src="/app.js?v=portals"></script>
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="#home">
+    <a class="brand" href="#start">
       <span class="mark" aria-hidden="true">PC</span>
       <span>PetClinic<small>Phòng khám thú y</small></span>
     </a>
+    <nav id="public-nav" class="site-nav" aria-label="Trang chủ PetClinic">
+      <a href="#start">Trang chủ</a>
+      <a href="#services">Dịch vụ</a>
+      <button class="secondary" type="button" data-login-role="SHOP">Dành cho shop</button>
+    </nav>
     <form id="logout-form" class="access" hidden>
       <span id="staff-name"></span>
       <button type="submit" class="secondary">Đăng xuất</button>
     </form>
   </header>
-  <main id="login-screen" class="login-screen" hidden>
+  <main id="storefront" class="storefront">
+    <section id="start" class="store-hero">
+      <img class="store-photo" src="/clinic-pets.jpg" alt="" width="1200" height="800" fetchpriority="high">
+      <div class="store-hero-inner">
+        <div class="store-copy">
+          <h1>Chăm sóc thú cưng <em>thật dễ dàng</em></h1>
+          <p>Tra cứu hồ sơ và lịch khám cho thú cưng của bạn tại PetClinic.</p>
+          <div class="store-actions">
+            <button type="button" data-login-role="CUSTOMER">Đăng nhập người dùng <span aria-hidden="true">→</span></button>
+            <button type="button" class="secondary" data-login-role="SHOP">Đăng nhập shop</button>
+          </div>
+          <p id="store-notice" role="status" class="warning" hidden></p>
+        </div>
+      </div>
+    </section>
+    <section id="services" class="store-services">
+      <h2>Dịch vụ PetClinic</h2>
+      <div class="service-grid">
+        <article><h3>Hồ sơ thú cưng</h3><p>Xem thông tin và mã hồ sơ của thú cưng trong tài khoản.</p></article>
+        <article><h3>Lịch khám</h3><p>Kiểm tra ngày giờ và trạng thái các lịch khám đã đặt.</p></article>
+        <article><h3>Quản lý phòng khám</h3><p>Tiếp nhận chủ nuôi, đặt lịch và lập hóa đơn trong khu vực shop.</p></article>
+      </div>
+    </section>
+  </main>
+  <dialog id="login-screen" class="login-screen" aria-labelledby="login-title">
     <form id="login-form" class="login-form">
-      <h1>Đăng nhập phòng khám</h1>
+      <div class="login-heading">
+        <h2 id="login-title">Đăng nhập người dùng</h2>
+        <button id="close-login" class="secondary" type="button" aria-label="Đóng đăng nhập">×</button>
+      </div>
+      <p id="login-hint"></p>
       <p id="login-notice" class="warning" role="alert" hidden></p>
       <label>Tên đăng nhập
         <input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="80" required>
@@ -28,9 +61,39 @@
       <label>Mật khẩu
         <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
       </label>
-      <button type="submit">Đăng nhập</button>
+      <div id="registration-fields" hidden>
+        <label id="registration-name-label"><span>Họ và tên</span>
+          <input name="displayName" maxlength="120" autocomplete="name">
+        </label>
+        <label data-customer-field>Số điện thoại
+          <input name="phone" maxlength="32" type="tel" autocomplete="tel">
+        </label>
+        <label data-customer-field>Địa chỉ
+          <input name="address" maxlength="240" autocomplete="street-address">
+        </label>
+      </div>
+      <button id="login-submit" type="submit">Đăng nhập</button>
+      <button id="toggle-registration" class="text-button" type="button">Tạo tài khoản người dùng</button>
     </form>
-    <img class="login-photo" src="/clinic-pets.jpg" alt="Một chú chó golden retriever ngồi cạnh mèo mướp tại phòng khám">
+  </dialog>
+  <main id="customer-dashboard" class="customer-screen" hidden>
+    <div class="customer-heading">
+      <h1>Thú cưng của tôi</h1>
+      <p>Chọn thú cưng để xem lịch khám đã đặt.</p>
+    </div>
+    <p id="customer-notice" role="status" aria-live="polite" hidden></p>
+    <div id="customer-pets" class="customer-pets"></div>
+    <section id="customer-appointments" class="card" hidden>
+      <h2 id="customer-calendar-title">Lịch khám</h2>
+      <div id="customer-calendar" class="records"></div>
+    </section>
+  </main>
+  <main id="shop-status" class="customer-screen" hidden>
+    <section class="card">
+      <h1>Shop đang chờ duyệt</h1>
+      <p>Yêu cầu đã được gửi tới quản trị phòng khám. Đăng nhập lại sau khi shop được duyệt để sử dụng khu vực quản lý.</p>
+      <p id="shop-status-notice" role="status" hidden></p>
+    </section>
   </main>
   <div id="dashboard" class="layout" hidden>
     <nav aria-label="Điều hướng chính">
@@ -40,9 +103,15 @@
       <a href="#pets">Hồ sơ thú cưng</a>
       <a href="#appointments">Lịch hẹn</a>
       <a href="#billing">Hóa đơn</a>
+      <a id="shop-review-link" href="#shop-review" hidden>Duyệt shop</a>
     </nav>
     <main>
       <p id="notice" role="status" aria-live="polite" hidden></p>
+      <section id="shop-review" class="panel" hidden>
+        <h1>Đăng ký shop</h1>
+        <p>Chỉ duyệt tài khoản được phép quản lý dữ liệu của phòng khám này.</p>
+        <div id="shop-list" class="records"></div>
+      </section>
       <section id="home" class="panel">
         <div class="intro">
           <div>

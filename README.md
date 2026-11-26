@@ -4,7 +4,7 @@
 
 ## Bản demo online
 
-Bản demo dùng HTTPS trên hostname mặc định của CloudFront. Dùng tài khoản nhân viên của nhóm để quản lý phòng khám. Hồ sơ QR mẫu có thể mở trực tiếp. [Mở PetClinic](https://dzt96yve7nhex.cloudfront.net/) · [Hồ sơ thú cưng mẫu](https://dzt96yve7nhex.cloudfront.net/pet/PET-000001)
+Bản demo dùng HTTPS trên hostname mặc định của CloudFront. Chọn **Đăng nhập người dùng** để xem thú cưng và lịch khám gắn với tài khoản, hoặc **Đăng nhập shop** để quản lý phòng khám. Người dùng tự tạo tài khoản. Shop mới gửi yêu cầu và chờ quản trị duyệt. Hồ sơ QR mẫu có thể mở trực tiếp. [Mở PetClinic](https://dzt96yve7nhex.cloudfront.net/) · [Hồ sơ thú cưng mẫu](https://dzt96yve7nhex.cloudfront.net/pet/PET-000001)
 
 Smoke qua website đạt 7/7, gồm đọc dữ liệu từ hai cloud, đặt lịch và tải hóa đơn PDF. [Kết quả AWS](docs/evidence/aws-deployment.md) · [Kết quả GCP](docs/evidence/gcp-deployment.md)
 
@@ -17,7 +17,7 @@ cp tools/local/.env.example tools/local/.env
 docker compose --env-file tools/local/.env -f tools/local/docker-compose.yml --profile qr up --build -d --wait
 ```
 
-Mở PetClinic và đăng nhập bằng tài khoản mẫu `nhanvien` với mật khẩu `CHANGE_ME` trên máy local. Nếu đã có file `tools/local/.env` từ bản trước, thêm hai dòng `CLINIC_LOGIN_*` từ file mẫu. `API_KEY` trong file local dùng cho giao tiếp giữa dịch vụ và smoke test. PostgreSQL tạo năm database khi khởi tạo volume và Flyway nạp dữ liệu mẫu. [Mở localhost](http://localhost:8080)
+Mở PetClinic và đăng nhập bằng tài khoản shop mẫu `nhanvien` hoặc người dùng mẫu `khachhang`, cùng mật khẩu `CHANGE_ME` trên máy local. Nếu đã có file `tools/local/.env` từ bản trước, thêm các dòng `CLINIC_LOGIN_*` và `CLINIC_CUSTOMER_*` còn thiếu từ file mẫu. `API_KEY` trong file local dùng cho giao tiếp giữa dịch vụ và smoke test. PostgreSQL tạo năm database khi khởi tạo volume và Flyway nạp dữ liệu mẫu. [Mở localhost](http://localhost:8080)
 
 Profile `qr` mở thêm HTTPS tại `https://localhost:8443` bằng Caddy với CA cục bộ. Để thử QR trong trình duyệt, dùng CA local của Caddy hoặc dùng một domain HTTPS hợp lệ. Trên điện thoại, đặt PUBLIC_DOMAIN thành hostname HTTPS mà điện thoại truy cập được. QR mẫu liên kết tới `/pet/PET-000001`.
 
