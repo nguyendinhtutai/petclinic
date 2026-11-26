@@ -13,6 +13,9 @@ clinic:
   api-key: ${API_KEY}
   login-username: ${CLINIC_LOGIN_USERNAME:}
   login-password-hash: ${CLINIC_LOGIN_PASSWORD_HASH:}
+  customer-username: ${CLINIC_CUSTOMER_USERNAME:}
+  customer-password-hash: ${CLINIC_CUSTOMER_PASSWORD_HASH:}
+  customer-owner-id: ${CLINIC_CUSTOMER_OWNER_ID:0}
   customers-url: ${CUSTOMERS_URL}
   vets-url: ${VETS_URL}
   visits-url: ${VISITS_URL}

@@ -77,7 +77,8 @@ class ApiKeyFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
-        if (request.getMethod().equals("POST") && path(request).equals("/api/auth/login")) {
+        String path = path(request);
+        if (request.getMethod().equals("POST") && (path.equals("/api/auth/login") || path.equals("/api/auth/register"))) {
             chain.doFilter(request, response);
             return;
         }
@@ -89,6 +90,12 @@ class ApiKeyFilter extends OncePerRequestFilter {
         var session = ClinicSession.current(request);
         if (provided != null || session == null) {
             reject(response, 401, "UNAUTHORIZED", "Vui lòng đăng nhập hoặc cung cấp khóa API hợp lệ.");
+            return;
+        }
+        boolean sessionEndpoint = path.equals("/api/auth/session") || path.equals("/api/auth/logout");
+        if (!sessionEndpoint && (!session.approved() || (session.role() == ClinicRole.CUSTOMER
+                && !path.startsWith("/api/customer/")))) {
+            reject(response, 403, "FORBIDDEN", "Tài khoản không có quyền truy cập chức năng này.");
             return;
         }
         if (!request.getMethod().equals("GET") && !request.getMethod().equals("HEAD")

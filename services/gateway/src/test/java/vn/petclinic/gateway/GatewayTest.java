@@ -2,7 +2,7 @@ package vn.petclinic.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
-import java.util.List;
+import java.time.OffsetDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -27,7 +27,9 @@ class GatewayTest {
     void setUp() {
         var gateway = new GatewayController(upstream, "http://customers", "http://vets", "http://visits",
                 "http://appointments", "http://billing");
-        mvc = MockMvcBuilders.standaloneSetup(gateway, new PublicPage(), new ClinicLogin("nhanvien", TEST_PASSWORD_HASH))
+        var login = new ClinicLogin("nhanvien", TEST_PASSWORD_HASH, "khachhang", TEST_PASSWORD_HASH, 2,
+                upstream, new ObjectMapper(), "http://customers");
+        mvc = MockMvcBuilders.standaloneSetup(gateway, new PublicPage(), login)
                 .setControllerAdvice(new ApiAdvice())
                 .addFilters(new ApiKeyFilter("CHANGE_ME", new ObjectMapper())).build();
         when(upstream.get("http://customers", "/api/pets/code/PET-000001", GatewayController.Pet.class))
@@ -65,7 +67,8 @@ class GatewayTest {
         var json = new ObjectMapper();
         var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(TEST_LOGIN))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.username").value("nhanvien")).andReturn();
+                .andExpect(jsonPath("$.username").value("nhanvien"))
+                .andExpect(jsonPath("$.role").value("SHOP")).andReturn();
         var session = (MockHttpSession) signedIn.getRequest().getSession(false);
         String csrf = json.readTree(signedIn.getResponse().getContentAsString()).get("csrfToken").asText();
 
@@ -92,5 +95,62 @@ class GatewayTest {
         }
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(invalid))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void customerSessionOnlyReadsItsOwnPetsAndAppointments() throws Exception {
+        String credentials = """
+                {"username":"khachhang","password":"CHANGE_ME","role":"CUSTOMER"}
+                """;
+        var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("CUSTOMER"))
+                .andExpect(jsonPath("$.ownerId").doesNotExist()).andReturn();
+        var session = (MockHttpSession) signedIn.getRequest().getSession(false);
+        mvc.perform(get("/api/owners").session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/pet-details/PET-000001").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/invoices").session(session)).andExpect(status().isForbidden());
+
+        var own = new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2);
+        var other = new GatewayController.Pet(9, "PET-000009", "Mây", LocalDate.of(2022, 1, 4), 1, 3);
+        when(upstream.get("http://customers", "/api/pets?ownerId=2", GatewayController.Pet[].class))
+                .thenReturn(new GatewayController.Pet[]{own, other});
+        when(upstream.get("http://customers", "/api/pets/code/PET-000009", GatewayController.Pet.class)).thenReturn(other);
+        var start = OffsetDateTime.parse("2026-11-26T14:00:00+07:00");
+        when(upstream.get("http://appointments", "/api/appointments?petId=1", GatewayController.Appointment[].class))
+                .thenReturn(new GatewayController.Appointment[]{
+                        new GatewayController.Appointment(1, start, start.plusMinutes(30), "BOOKED"),
+                        new GatewayController.Appointment(9, start, start.plusMinutes(30), "CANCELLED")});
+
+        mvc.perform(get("/api/customer/pets?ownerId=3").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].petCode").value("PET-000001"));
+        mvc.perform(get("/api/customer/pets/PET-000001/appointments").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].status").value("BOOKED"));
+        mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
+        verify(upstream, never()).get("http://appointments", "/api/appointments?petId=9", GatewayController.Appointment[].class);
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(credentials.replace("CUSTOMER", "SHOP"))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void newShopHasNoManagementAccessUntilApproved() throws Exception {
+        var signup = """
+                {"username":"shopmoi","password":"example-demo-secret","role":"SHOP","displayName":"Shop mới"}
+                """;
+        when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/SHOP"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.status(201).build());
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
+                .andExpect(status().isCreated());
+
+        var credentials = TEST_LOGIN.replace("nhanvien", "shopmoi");
+        when(upstream.get("http://customers", "/api/internal/clinic-accounts/SHOP/shopmoi", ClinicLogin.StoredAccount.class))
+                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, false));
+        var pending = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false)).andReturn();
+        var session = (MockHttpSession) pending.getRequest().getSession(false);
+        mvc.perform(get("/api/owners").session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/auth/pending-shops").session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/internal/clinic-accounts/SHOP/shopmoi").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isNotFound());
     }
 }

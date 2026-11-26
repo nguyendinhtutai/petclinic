@@ -49,6 +49,24 @@ spec:
                   name: petclinic-login
                   key: CLINIC_LOGIN_PASSWORD_HASH
                   optional: true
+            - name: CLINIC_CUSTOMER_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-customer-login
+                  key: CLINIC_CUSTOMER_USERNAME
+                  optional: true
+            - name: CLINIC_CUSTOMER_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-customer-login
+                  key: CLINIC_CUSTOMER_PASSWORD_HASH
+                  optional: true
+            - name: CLINIC_CUSTOMER_OWNER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: petclinic-customer-login
+                  key: CLINIC_CUSTOMER_OWNER_ID
+                  optional: true
           resources:
             requests:
               cpu: 100m

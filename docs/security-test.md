@@ -8,6 +8,9 @@ Chạy trên môi trường demo được cấp quyền. Smoke kiểm tra khóa,
 | Đăng nhập với tên và mật khẩu hợp lệ | Cookie `PETCLINIC_SESSION` trên HTTPS có `Secure`, `HttpOnly` và `SameSite=Strict` |
 | Ghi dữ liệu bằng cookie phiên thiếu X-CSRF-Token | 403 FORBIDDEN |
 | Đăng xuất rồi dùng lại cookie phiên | 401 UNAUTHORIZED |
+| Tài khoản người dùng gọi API quản lý hoặc shop chưa được duyệt gọi API quản lý | 403 FORBIDDEN |
+| Người dùng tra lịch bằng mã thú cưng của hồ sơ khác | 404 NOT_FOUND |
+| Tài khoản shop do người dùng tạo | Chờ quản trị duyệt. Đăng nhập lại để nhận quyền sau khi được duyệt |
 | GET /api/public/pets/PET-000001 không có khóa | 200. Payload loại thông tin chủ nuôi và ID nội bộ |
 | GET /actuator/health không có khóa | 200 khi service healthy |
 | Secret mẫu | Chỉ chứa CHANGE_ME. Áp dụng Secret riêng trên từng cluster |
