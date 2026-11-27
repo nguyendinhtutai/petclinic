@@ -118,13 +118,14 @@ class GatewayTest {
         var start = OffsetDateTime.parse("2026-11-26T14:00:00+07:00");
         when(upstream.get("http://appointments", "/api/appointments?petId=1", GatewayController.Appointment[].class))
                 .thenReturn(new GatewayController.Appointment[]{
-                        new GatewayController.Appointment(1, start, start.plusMinutes(30), "BOOKED"),
-                        new GatewayController.Appointment(9, start, start.plusMinutes(30), "CANCELLED")});
+                        new GatewayController.Appointment(11, 1, start, start.plusMinutes(30), "BOOKED"),
+                        new GatewayController.Appointment(99, 9, start, start.plusMinutes(30), "CANCELLED")});
 
         mvc.perform(get("/api/customer/pets?ownerId=3").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].petCode").value("PET-000001"));
         mvc.perform(get("/api/customer/pets/PET-000001/appointments").session(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].status").value("BOOKED"));
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(11))
+                .andExpect(jsonPath("$[0].status").value("BOOKED"));
         mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
         mvc.perform(get("/api/customer/pets/PET-000009/invoices").session(session)).andExpect(status().isNotFound());
         var csrf = new ObjectMapper().readTree(signedIn.getResponse().getContentAsString()).get("csrfToken").asText();
@@ -138,9 +139,53 @@ class GatewayTest {
                 .andExpect(status().isForbidden());
         verify(upstream, never()).exchange(eq("http://appointments"), eq("/api/appointments"),
                 eq(HttpMethod.POST), anyString(), any(byte[].class));
+        mvc.perform(patch("/api/customer/pets/PET-000001/appointments/99").session(session).header("X-CSRF-Token", csrf))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/api/customer/pets/PET-000009/appointments/99").session(session).header("X-CSRF-Token", csrf))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/api/customer/pets/PET-000001/appointments/11").session(session))
+                .andExpect(status().isForbidden());
+        verify(upstream, never()).exchange(eq("http://appointments"), eq("/api/appointments/99"),
+                eq(HttpMethod.PATCH), anyString(), any(byte[].class));
+        when(upstream.exchange(eq("http://appointments"), eq("/api/appointments/11"), eq(HttpMethod.PATCH),
+                eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class))).thenAnswer(call -> {
+                    var payload = new ObjectMapper().readTree(call.getArgument(4, byte[].class));
+                    org.junit.jupiter.api.Assertions.assertEquals("CANCELLED", payload.get("status").asText());
+                    return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                            .body("{\"status\":\"CANCELLED\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                });
+        mvc.perform(patch("/api/customer/pets/PET-000001/appointments/11").session(session).header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COMPLETED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
         verify(upstream, never()).get("http://appointments", "/api/appointments?petId=9", GatewayController.Appointment[].class);
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(credentials.replace("CUSTOMER", "SHOP"))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void customerCanCreatePetWithOwnerFromSessionOnly() throws Exception {
+        var account = post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"khachhang\",\"password\":\"CHANGE_ME\",\"role\":\"CUSTOMER\"}");
+        var signedIn = mvc.perform(account).andExpect(status().isOk()).andReturn();
+        var session = (MockHttpSession) signedIn.getRequest().getSession(false);
+        var json = new ObjectMapper();
+        var csrf = json.readTree(signedIn.getResponse().getContentAsByteArray()).get("csrfToken").asText();
+        when(upstream.exchange(eq("http://customers"), eq("/api/pets"), eq(HttpMethod.POST),
+                eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class))).thenAnswer(call -> {
+                    var data = json.readTree(call.getArgument(4, byte[].class));
+                    org.junit.jupiter.api.Assertions.assertEquals(2, data.get("ownerId").asInt());
+                    return ResponseEntity.status(201).contentType(MediaType.APPLICATION_JSON).body("""
+                            {"id":9,"name":"Mi","petCode":"PET-000009","ownerId":2,"typeId":1,"birthDate":"2021-04-05"}
+                            """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                });
+        var data = """
+                {"name":"Mi","birthDate":"2021-04-05","typeId":1,"ownerId":100}
+                """;
+        mvc.perform(post("/api/customer/pets").session(session).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/customer/pets").session(session).header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON).content(data)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.petCode").value("PET-000009")).andExpect(jsonPath("$.ownerId").doesNotExist());
     }
 
     @Test

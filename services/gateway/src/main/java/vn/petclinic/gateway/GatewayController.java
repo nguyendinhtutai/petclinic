@@ -9,8 +9,11 @@ import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
@@ -35,13 +38,18 @@ class GatewayController {
     record Pet(long id, String petCode, String name, LocalDate birthDate, long typeId, long ownerId) {}
     record Owner(long id, String name, String phone, String address) {}
     record Visit(long id, long petId, LocalDate visitDate, String description) {}
-    record Appointment(long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status) {}
+    record PetType(long id, String name) {}
+    record PetInput(@NotBlank @Size(max = 120) String name, @NotNull @PastOrPresent LocalDate birthDate,
+                    @NotNull @Positive Long typeId) {}
+    record NewPet(String name, LocalDate birthDate, long typeId, long ownerId) {}
+    record Appointment(long id, long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status) {}
+    record StatusChange(String status) {}
     record BookingRequest(@NotNull @Positive Long vetId, @NotNull OffsetDateTime startTime) {}
     record Booking(long petId, long vetId, OffsetDateTime startTime) {}
     record Health(String status) {}
-    record CustomerAppointment(OffsetDateTime startTime, OffsetDateTime endTime, String status) {
+    record CustomerAppointment(long id, OffsetDateTime startTime, OffsetDateTime endTime, String status) {
         CustomerAppointment(Appointment appointment) {
-            this(appointment.startTime(), appointment.endTime(), appointment.status());
+            this(appointment.id(), appointment.startTime(), appointment.endTime(), appointment.status());
         }
     }
     record PublicPet(String petCode, String name, LocalDate birthDate, long typeId) {
@@ -120,12 +128,25 @@ class GatewayController {
         return Arrays.stream(pets).filter(pet -> pet.ownerId() == ownerId).map(PublicPet::new).toList();
     }
 
+    @GetMapping("/api/customer/pet-types")
+    PetType[] customerPetTypes(HttpServletRequest request) {
+        customerOwner(request);
+        return customers.call(true, () -> upstream.get(customers.base, "/api/pets/types", PetType[].class));
+    }
+
+    @PostMapping("/api/customer/pets")
+    ResponseEntity<?> createCustomerPet(@Valid @RequestBody PetInput input, HttpServletRequest request) throws IOException {
+        long ownerId = customerOwner(request);
+        var result = write(customers, "/api/pets", HttpMethod.POST,
+                new NewPet(input.name().strip(), input.birthDate(), input.typeId(), ownerId));
+        if (result.getStatusCode().value() != 201) return result;
+        return ResponseEntity.status(HttpStatus.CREATED).body(new PublicPet(json.readValue(result.getBody(), Pet.class)));
+    }
+
     @GetMapping("/api/customer/pets/{code}/appointments")
     List<CustomerAppointment> customerAppointments(@PathVariable String code, HttpServletRequest request) {
         var pet = ownedPet(code, request);
-        var items = appointments.call(true, () -> upstream.get(appointments.base,
-                "/api/appointments?petId=" + pet.id(), Appointment[].class));
-        return Arrays.stream(items).filter(item -> item.petId() == pet.id()).map(CustomerAppointment::new).toList();
+        return appointmentsFor(pet.id()).stream().map(CustomerAppointment::new).toList();
     }
 
     @GetMapping("/api/customer/vets")
@@ -147,9 +168,18 @@ class GatewayController {
     ResponseEntity<byte[]> customerBooking(@PathVariable String code, @Valid @RequestBody BookingRequest input,
                                            HttpServletRequest request) throws IOException {
         var pet = ownedPet(code, request);
-        var payload = json.writeValueAsBytes(new Booking(pet.id(), input.vetId(), input.startTime()));
-        return appointments.call(false, () -> upstream.exchange(appointments.base, "/api/appointments",
-                HttpMethod.POST, MediaType.APPLICATION_JSON_VALUE, payload));
+        return write(appointments, "/api/appointments", HttpMethod.POST,
+                new Booking(pet.id(), input.vetId(), input.startTime()));
+    }
+
+    @PatchMapping("/api/customer/pets/{code}/appointments/{id}")
+    ResponseEntity<byte[]> cancelCustomerBooking(@PathVariable String code, @PathVariable @Positive long id,
+                                                 HttpServletRequest request) throws IOException {
+        var pet = ownedPet(code, request);
+        if (appointmentsFor(pet.id()).stream().noneMatch(item -> item.id() == id)) {
+            throw ApiException.missing("Không tìm thấy lịch hẹn của thú cưng này.");
+        }
+        return write(appointments, "/api/appointments/" + id, HttpMethod.PATCH, new StatusChange("CANCELLED"));
     }
 
     @GetMapping("/api/customer/pets/{code}/invoices")
@@ -180,6 +210,17 @@ class GatewayController {
 
     private boolean serviceHealth(Destination service) {
         return "UP".equals(upstream.get(service.base, "/actuator/health", Health.class).status());
+    }
+
+    private List<Appointment> appointmentsFor(long petId) {
+        var items = appointments.call(true, () -> upstream.get(appointments.base,
+                "/api/appointments?petId=" + petId, Appointment[].class));
+        return Arrays.stream(items).filter(item -> item.petId() == petId).toList();
+    }
+
+    private ResponseEntity<byte[]> write(Destination service, String path, HttpMethod method, Object body) throws IOException {
+        var payload = json.writeValueAsBytes(body);
+        return service.call(false, () -> upstream.exchange(service.base, path, method, MediaType.APPLICATION_JSON_VALUE, payload));
     }
 
     private Pet ownedPet(String code, HttpServletRequest request) {
