@@ -1,0 +1,164 @@
+name: PetClinic CI and preview
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: petclinic-ci-${{ github.ref }}
+  queue: max
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      services: ${{ steps.changes.outputs.services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_ENABLED: ${{ vars.PETCLINIC_PREVIEW_ENABLED }}
+        run: python3 .github/scripts/changed_services.py
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.services) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn -B -ntp -f "services/$SERVICE/pom.xml" verify
+        env:
+          SERVICE: ${{ matrix.service }}
+
+  publish:
+    needs: [changes, test]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PETCLINIC_PREVIEW_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.services) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: preview-build
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SERVICE: ${{ matrix.service }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - if: matrix.cloud == 'aws'
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6
+        with:
+          role-to-assume: ${{ vars.AWS_PREVIEW_PUBLISH_ROLE }}
+          aws-region: ap-southeast-2
+      - if: matrix.cloud == 'aws'
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE%%/*}"
+      - if: matrix.cloud == 'gcp'
+        id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_PREVIEW_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PREVIEW_PUBLISH_ACCOUNT }}
+          token_format: access_token
+          create_credentials_file: false
+      - if: matrix.cloud == 'gcp'
+        env:
+          ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: printf '%s' "$ACCESS_TOKEN" | docker login --username oauth2accesstoken --password-stdin "${IMAGE%%/*}"
+      - name: Build or recover immutable image
+        env:
+          CLOUD: ${{ matrix.cloud }}
+        run: |
+          set -euo pipefail
+          tag="${SERVICE}-${GITHUB_SHA}"
+          target="$IMAGE:$tag"
+          if docker buildx imagetools inspect "$target" --format '{{json .Manifest}}' > image.json 2> lookup.log; then
+            digest=$(jq -er '.digest' image.json)
+          elif grep -Eqi 'not found|manifest unknown|name unknown' lookup.log; then
+            docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+              --metadata-file image.json --push --tag "$target" "services/$SERVICE"
+            digest=$(jq -er '."containerimage.digest"' image.json)
+          else
+            cat lookup.log >&2
+            exit 1
+          fi
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          mkdir -p release
+          jq -n --arg service "$SERVICE" --arg cloud "$CLOUD" --arg image "$IMAGE@$digest" \
+            --arg commit "$GITHUB_SHA" '{service:$service,cloud:$cloud,image:$image,commit:$commit}' > "release/$SERVICE.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: preview-${{ matrix.service }}
+          path: release/${{ matrix.service }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: publish
+    runs-on: [self-hosted, linux, petclinic-preview]
+    timeout-minutes: 40
+    environment: preview
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: preview-*
+          path: release
+          merge-multiple: true
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6
+        with:
+          role-to-assume: ${{ vars.AWS_PREVIEW_DEPLOY_ROLE }}
+          aws-region: ap-southeast-2
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_PREVIEW_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PREVIEW_DEPLOY_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3
+        with:
+          cluster_name: projects/petclinic-multicloud/locations/asia-southeast1/clusters/petclinic-gke
+          context_name: petclinic-gcp-preview
+          namespace: petclinic-preview
+          use_dns_based_endpoint: true
+      - name: Deploy and verify preview
+        env:
+          API_KEY: ${{ secrets.PREVIEW_API_KEY }}
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --name petclinic-eks --region ap-southeast-2 \
+            --alias petclinic-aws-preview --kubeconfig "$KUBECONFIG"
+          python3 .github/scripts/deploy_preview.py
