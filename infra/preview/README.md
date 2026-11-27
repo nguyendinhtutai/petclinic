@@ -26,6 +26,8 @@ Dùng tài khoản mẫu `nhanvien` hoặc `khachhang` với mật khẩu local 
 
 Chạy các lệnh sau tại thư mục gốc repo. Cần AWS CLI hoặc Google Cloud CLI đã đăng nhập, `kubectl`, kubeconfig đúng cụm và quyền truy cập registry. Thay đường dẫn kubeconfig nếu máy bạn lưu ở chỗ khác. Script dùng các image của bản này đã được đẩy lên ECR và Artifact Registry.
 
+Lần khởi động đầu tiên trên GKE có thể mất vài phút để Spring Boot và Flyway sẵn sàng. Mở đường chuyển tiếp sau khi các Deployment báo sẵn sàng.
+
 ```powershell
 ./infra/preview/deploy.ps1 -Cloud aws -Kubeconfig "$env:TEMP/petclinic-aws-sydney.kubeconfig" -Context petclinic-aws-sydney
 ./infra/preview/deploy.ps1 -Cloud gcp -Kubeconfig "$env:TEMP/petclinic-gcp-singapore.kubeconfig" -Context gke_petclinic-multicloud_asia-southeast1_petclinic-gke

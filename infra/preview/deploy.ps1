@@ -98,13 +98,14 @@ foreach($service in $services.Keys) {
  }
  foreach($peer in $links[$service]) { $settings[$peer.ToUpperInvariant()+'_URL']="http://${peer}:$($services[$peer])" }
  $health=@{httpGet=@{path='/actuator/health';port=$portNum};periodSeconds=4;timeoutSeconds=3}
- $startup=$health.Clone();$startup.failureThreshold=60
+ $startup=$health.Clone()
+ $startup.failureThreshold=if($isAws){60}else{150}
  $app=@{name=$service;image=$images[$service];ports=@(@{containerPort=$portNum});env=@((Vars $settings))+$refs;resources=@{requests=@{cpu='100m';memory=if($isAws){'220Mi'}else{'512Mi'}};limits=@{memory=if($isAws){'320Mi'}else{'512Mi'}}};startupProbe=$startup;readinessProbe=$health}
  Apply (Service $service $portNum)
  Apply (Deploy $service $app)
 }
 foreach($service in $services.Keys) {
- K -n $ns rollout status "deployment/$service" --timeout=240s
+ K -n $ns rollout status "deployment/$service" --timeout=660s
  if($LASTEXITCODE -ne 0){K -n $ns get pods;throw "Private $service did not become ready on $cloud."}
 }
 K -n $ns get services -o 'custom-columns=NAME:.metadata.name,TYPE:.spec.type'
