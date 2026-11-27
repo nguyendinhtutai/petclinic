@@ -33,16 +33,23 @@ class GatewayTest {
                 .setControllerAdvice(new ApiAdvice())
                 .addFilters(new ApiKeyFilter("CHANGE_ME", new ObjectMapper())).build();
         when(upstream.get("http://customers", "/api/pets/code/PET-000001", GatewayController.Pet.class))
-                .thenReturn(new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2));
+                .thenReturn(new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2, "Poodle"));
     }
 
     @Test
     void returnsPartialPublicDetailsWhenVisitsFails() throws Exception {
+        when(upstream.get("http://customers", "/api/owners/2", GatewayController.Owner.class))
+                .thenReturn(new GatewayController.Owner(2, "Nguyễn Văn An", "0900000000", "Hà Nội"));
+        when(upstream.get("http://customers", "/api/pets/types", GatewayController.PetType[].class))
+                .thenReturn(new GatewayController.PetType[]{new GatewayController.PetType(1, "Chó")});
         when(upstream.get("http://visits", "/api/visits?petId=1", GatewayController.Visit[].class))
                 .thenThrow(new ApiException(503, "UPSTREAM_UNAVAILABLE", "Tạm ngừng."));
         mvc.perform(get("/api/public/pets/PET-000001")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.visitsAvailable").value(false)).andExpect(jsonPath("$.visits").isEmpty())
-                .andExpect(jsonPath("$.owner").doesNotExist()).andExpect(jsonPath("$.pet.ownerId").doesNotExist());
+                .andExpect(jsonPath("$.ownerName").value("An")).andExpect(jsonPath("$.species").value("Chó"))
+                .andExpect(jsonPath("$.pet.breed").value("Poodle")).andExpect(jsonPath("$.phone").doesNotExist())
+                .andExpect(jsonPath("$.address").doesNotExist()).andExpect(jsonPath("$.owner").doesNotExist())
+                .andExpect(jsonPath("$.pet.ownerId").doesNotExist());
         verify(upstream, times(3)).get("http://visits", "/api/visits?petId=1", GatewayController.Visit[].class);
     }
 
@@ -110,8 +117,8 @@ class GatewayTest {
         mvc.perform(get("/api/pet-details/PET-000001").session(session)).andExpect(status().isForbidden());
         mvc.perform(post("/api/invoices").session(session)).andExpect(status().isForbidden());
 
-        var own = new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2);
-        var other = new GatewayController.Pet(9, "PET-000009", "Mây", LocalDate.of(2022, 1, 4), 1, 3);
+        var own = new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2, null);
+        var other = new GatewayController.Pet(9, "PET-000009", "Mây", LocalDate.of(2022, 1, 4), 1, 3, null);
         when(upstream.get("http://customers", "/api/pets?ownerId=2", GatewayController.Pet[].class))
                 .thenReturn(new GatewayController.Pet[]{own, other});
         when(upstream.get("http://customers", "/api/pets/code/PET-000001", GatewayController.Pet.class)).thenReturn(own);
@@ -131,6 +138,23 @@ class GatewayTest {
                 .andExpect(jsonPath("$[0].status").value("BOOKED"));
         mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
         mvc.perform(get("/api/customer/pets/PET-000009/invoices").session(session)).andExpect(status().isNotFound());
+        var json = new ObjectMapper();
+        when(upstream.get("http://billing", "/api/invoices/4/for-pet/1", com.fasterxml.jackson.databind.JsonNode.class))
+                .thenReturn(json.createObjectNode().put("paid", false));
+        when(upstream.get("http://billing", "/api/invoices/5/for-pet/1", com.fasterxml.jackson.databind.JsonNode.class))
+                .thenReturn(json.createObjectNode().put("paid", true));
+        when(upstream.get("http://billing", "/api/invoices/6/for-pet/1", com.fasterxml.jackson.databind.JsonNode.class))
+                .thenThrow(ApiException.missing("Không tìm thấy hóa đơn."));
+        when(upstream.exchange("http://billing", "/api/internal/payment-qr", HttpMethod.GET, null, null))
+                .thenReturn(ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body(new byte[]{4, 5, 6}));
+        mvc.perform(get("/api/customer/pets/PET-000001/invoices/4/payment-qr")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/customer/pets/PET-000009/invoices/4/payment-qr").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/customer/pets/PET-000001/invoices/5/payment-qr").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/customer/pets/PET-000001/invoices/6/payment-qr").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/customer/pets/PET-000001/invoices/4/payment-qr").session(session))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(new byte[]{4, 5, 6}));
+        verify(upstream).exchange("http://billing", "/api/internal/payment-qr", HttpMethod.GET, null, null);
         mvc.perform(get("/api/customer/pets/PET-000001/qr").session(session)).andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.IMAGE_PNG)).andExpect(content().bytes(new byte[]{1, 2, 3}));
         mvc.perform(get("/api/customer/pets/PET-000009/qr").session(session)).andExpect(status().isNotFound());

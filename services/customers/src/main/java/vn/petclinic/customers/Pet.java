@@ -12,6 +12,7 @@ public class Pet {
     @Column(updatable = false)
     String petCode;
     String name;
+    String breed;
     LocalDate birthDate;
     Long typeId;
     Long ownerId;

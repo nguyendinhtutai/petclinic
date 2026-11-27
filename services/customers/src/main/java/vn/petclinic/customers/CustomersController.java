@@ -28,9 +28,9 @@ class CustomersController {
         OwnerView(Owner owner) { this(owner.id, owner.name, owner.phone, owner.address); }
     }
     record PetInput(@NotBlank @Size(max = 120) String name, @NotNull @PastOrPresent LocalDate birthDate,
-                    @NotNull @Positive Long typeId, @NotNull @Positive Long ownerId) {}
-    record PetView(long id, String petCode, String name, LocalDate birthDate, long typeId, long ownerId) {
-        PetView(Pet pet) { this(pet.id, pet.petCode, pet.name, pet.birthDate, pet.typeId, pet.ownerId); }
+                    @NotNull @Positive Long typeId, @NotNull @Positive Long ownerId, @Size(max = 120) String breed) {}
+    record PetView(long id, String petCode, String name, LocalDate birthDate, long typeId, long ownerId, String breed) {
+        PetView(Pet pet) { this(pet.id, pet.petCode, pet.name, pet.birthDate, pet.typeId, pet.ownerId, pet.breed); }
     }
     record TypeView(long id, String name) {}
 
@@ -154,6 +154,7 @@ class CustomersController {
         requireOwner(input.ownerId());
         if (!types.existsById(input.typeId())) throw ApiException.missing("Không tìm thấy loài thú cưng.");
         pet.name = input.name().strip();
+        if (input.breed() != null) pet.breed = input.breed().isBlank() ? null : input.breed().strip();
         pet.birthDate = input.birthDate();
         pet.typeId = input.typeId();
         pet.ownerId = input.ownerId();

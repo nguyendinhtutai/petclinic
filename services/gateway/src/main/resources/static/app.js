@@ -502,7 +502,6 @@ async function loadBilling() {
   options(form("invoice-filter").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode, "Tất cả");
   billingPrices.clear();
   for (const price of prices) billingPrices.set(price.id, price);
-  $("#service-catalog").replaceChildren(...prices.map(servicePriceRow));
   renderPrices();
   $("#payment-qr-form").hidden = false;
   $("#payment-qr-edit").hidden = !session.administrator;
@@ -513,89 +512,47 @@ function priceInput(target) {
   return { name: value(target, "name").trim(), unitPrice: Number(value(target, "unitPrice")) };
 }
 
-function servicePriceRow(price) {
-  const row = element("tr");
-  const nameCell = element("td");
-  const amountCell = element("td");
-  const edit = element("form");
-  edit.id = "service-price-" + price.id;
-  const name = element("input");
-  name.name = "name";
-  name.value = price.name;
-  name.maxLength = 120;
-  name.required = true;
-  name.setAttribute("aria-label", "Tên dịch vụ " + price.name);
-  const amount = element("input");
-  amount.name = "unitPrice";
-  amount.type = "number";
-  amount.min = "0";
-  amount.max = "1000000000";
-  amount.step = "1";
-  amount.value = price.unitPrice;
-  amount.required = true;
-  amount.setAttribute("form", edit.id);
-  amount.setAttribute("aria-label", "Số tiền của " + price.name);
-  const save = element("button", "Lưu", "secondary");
-  save.type = "submit";
-  save.setAttribute("form", edit.id);
-  save.setAttribute("aria-label", "Lưu dịch vụ " + price.name);
-  const status = element("p", "", "service-edit-status");
-  status.setAttribute("role", "status");
-  edit.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (save.disabled) return;
-    const input = priceInput(edit);
-    save.disabled = true;
-    name.readOnly = amount.readOnly = true;
-    status.textContent = "";
-    try {
-      const updated = await api("/prices/" + price.id, { method: "PUT", body: input });
-      billingPrices.set(updated.id, updated);
-      renderPrices();
-      name.value = updated.name;
-      amount.value = updated.unitPrice;
-      name.setAttribute("aria-label", "Tên dịch vụ " + updated.name);
-      amount.setAttribute("aria-label", "Số tiền của " + updated.name);
-      save.setAttribute("aria-label", "Lưu dịch vụ " + updated.name);
-      status.textContent = "Đã lưu";
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      save.disabled = false;
-      name.readOnly = amount.readOnly = false;
-    }
-  });
-  edit.append(name);
-  nameCell.append(edit);
-  amountCell.append(amount, save, status);
-  row.append(nameCell, amountCell);
-  return row;
-}
-
 function renderPrices() {
-  const target = $("#prices");
-  const quantities = new Map([...target.querySelectorAll("input")].map((input) => [input.dataset.priceId, input.value]));
-  target.replaceChildren();
-  for (const price of billingPrices.values()) {
-    const row = element("tr");
-    const service = element("td");
-    const label = element("label", undefined, "price-row");
-    const input = element("input");
-    input.type = "number";
-    input.min = "0";
-    input.max = "1000";
-    input.value = quantities.get(String(price.id)) ?? "0";
-    input.dataset.priceId = price.id;
-    input.dataset.unitPrice = price.unitPrice;
-    input.addEventListener("input", showTotal);
-    input.setAttribute("aria-label", "Số lượng " + price.name);
-    label.append(element("span", price.name), input);
-    service.append(label);
-    row.append(service, element("td", currency.format(price.unitPrice)));
-    target.append(row);
-  }
+  const select = $("#invoice-service");
+  const selected = new Set([...$("#prices").querySelectorAll("input")].map((input) => Number(input.dataset.priceId)));
+  options(select, [...billingPrices.values()].filter((price) => !selected.has(price.id)),
+    (price) => price.name + " · " + currency.format(price.unitPrice));
+  $("#invoice-service-add").disabled = !select.value || selected.size >= 100;
   showTotal();
 }
+
+$("#invoice-service").addEventListener("change", renderPrices);
+$("#invoice-service-add").addEventListener("click", () => {
+  const price = billingPrices.get(Number($("#invoice-service").value));
+  if (!price) return;
+  const row = element("tr");
+  const service = element("td");
+  const label = element("label", undefined, "price-row");
+  const input = element("input");
+  input.type = "number";
+  input.min = "1";
+  input.max = "1000";
+  input.required = true;
+  input.value = "1";
+  input.dataset.priceId = price.id;
+  input.dataset.unitPrice = price.unitPrice;
+  input.addEventListener("input", showTotal);
+  input.setAttribute("aria-label", "Số lượng " + price.name);
+  label.append(element("span", price.name), input);
+  service.append(label);
+  const controls = element("td");
+  const remove = action("Xóa", () => {
+    row.remove();
+    renderPrices();
+    $("#invoice-service").focus();
+  });
+  remove.setAttribute("aria-label", "Xóa " + price.name + " khỏi hóa đơn");
+  controls.append(remove);
+  row.append(service, element("td", currency.format(price.unitPrice), "amount"), controls);
+  $("#prices").append(row);
+  renderPrices();
+  input.focus();
+});
 
 function showQrPreview(img, blob) {
   img.parentElement.hidden = !blob;
@@ -675,15 +632,19 @@ function invoiceLines(items) {
 function invoiceDisclosure(invoice, customerPath) {
   const path = (customerPath ?? "") + "/invoices/" + invoice.id;
   const disclosure = detailDisclosure(customerPath ? "customer-invoices" : "shop-invoices", invoiceSummary(invoice),
-    async (target) => showInvoice(await api(path), target, Boolean(customerPath)));
+    async (target) => showInvoice(await api(path), target, customerPath));
   $("summary", disclosure).classList.add("invoice-summary");
   disclosure.dataset.invoiceId = invoice.id;
   return disclosure;
 }
 
-async function showInvoice(invoice, target = $("#invoice-result-content"), customer = false) {
+async function showInvoice(invoice, target = $("#invoice-result-content"), customerPath) {
   const path = "/invoices/" + invoice.id;
-  target.replaceChildren(
+  const layout = element("div", undefined, "invoice-layout");
+  const content = element("div", undefined, "invoice-content");
+  const payment = element("aside", undefined, "invoice-payment");
+  payment.hidden = true;
+  content.append(
     element("h2", "Hóa đơn #" + invoice.id),
     element("p", invoice.ownerName + " · " + invoice.petName),
     element("p", "Ngày lập " + dateTime.format(new Date(invoice.createdAt)) + " · Lượt khám #" + invoice.visitId),
@@ -691,13 +652,32 @@ async function showInvoice(invoice, target = $("#invoice-result-content"), custo
     element("p", "Tổng tiền " + currency.format(invoice.total)),
     paymentState(invoice)
   );
+  layout.append(content, payment);
+  target.replaceChildren(layout);
   if (target.id === "invoice-result-content") {
     $("#invoice-result").dataset.invoiceId = invoice.id;
     $("#invoice-result").hidden = false;
     $("#invoice-result").open = true;
     $("#invoice-result").scrollIntoView({ block: "nearest" });
   }
-  if (customer) return;
+  if (customerPath) {
+    if (!invoice.paid) {
+      const pay = action("Thanh toán", async () => {
+        if (!payment.hidden) {
+          payment.hidden = true;
+          pay.setAttribute("aria-expanded", "false");
+          return;
+        }
+        pay.setAttribute("aria-expanded", "true");
+        await renderInvoiceQr(payment, customerPath + path + "/payment-qr", invoice.id);
+      });
+      pay.setAttribute("aria-expanded", "false");
+      const actions = element("div", undefined, "invoice-actions");
+      actions.append(pay);
+      content.append(actions);
+    }
+    return;
+  }
   const actions = element("div", undefined, "invoice-actions");
   actions.append(
     action(invoice.paid ? "Đánh dấu chưa thanh toán" : "Xác nhận đã thanh toán", async () => {
@@ -730,24 +710,28 @@ async function showInvoice(invoice, target = $("#invoice-result-content"), custo
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     })
   );
-  target.append(actions);
-  if (invoice.paid) return;
+  content.append(actions);
+  if (!invoice.paid) await renderInvoiceQr(payment, "/shop/payment-qr", invoice.id);
+}
+
+async function renderInvoiceQr(payment, path, invoiceId) {
+  payment.hidden = false;
+  payment.replaceChildren(element("h3", "Quét mã chuyển khoản"), element("p", "Đang tải mã QR…"));
   try {
-    const blob = await api("/shop/payment-qr", { binary: true });
-    if (!target.isConnected || !target.contains(actions)) return;
+    const blob = await api(path, { binary: true });
+    if (!payment.isConnected) return;
     const img = element("img");
     img.alt = "Mã QR chuyển khoản của phòng khám";
-    const url = URL.createObjectURL(blob);
-    const release = () => URL.revokeObjectURL(url);
-    img.addEventListener("load", release, { once: true });
-    img.addEventListener("error", release, { once: true });
-    img.src = url;
     const qr = element("div", undefined, "qr-preview");
-    qr.append(img, element("p", "Nội dung chuyển khoản PETCLINIC " + invoice.id));
-    target.append(qr);
+    qr.append(img);
+    payment.replaceChildren(element("h3", "Quét mã chuyển khoản"), qr,
+      element("p", "Nội dung chuyển khoản PETCLINIC " + invoiceId),
+      element("p", "Phòng khám sẽ xác nhận sau khi nhận tiền."));
+    showQrPreview(img, blob);
   } catch (error) {
-    if (target.isConnected && target.contains(actions)) target.append(element("p",
-      error.status === 404 ? "Shop chưa cài mã QR thanh toán." : "Chưa tải được mã QR thanh toán."));
+    if (payment.isConnected) payment.replaceChildren(element("p",
+      error.status === 404 ? "Mã QR hiện không khả dụng. Vui lòng kiểm tra lại trạng thái hóa đơn."
+        : "Chưa tải được mã QR thanh toán.", "warning"));
   }
 }
 
@@ -1468,7 +1452,6 @@ onSubmit("service-add", async (target) => {
   const added = await api("/prices", { method: "POST", body: priceInput(target) });
   target.reset();
   billingPrices.set(added.id, added);
-  $("#service-catalog").append(servicePriceRow(added));
   renderPrices();
   message("Đã thêm dịch vụ vào bảng giá.");
 });
@@ -1539,7 +1522,8 @@ $("#customer-add-pet-action").addEventListener("click", () => {
   form("customer-pet-add").elements.name.focus({ preventScroll: true });
 });
 onSubmit("customer-pet-add", async (target) => {
-  const body = { name: value(target, "name").trim(), birthDate: value(target, "birthDate"), typeId: Number(value(target, "typeId")) };
+  const body = { name: value(target, "name").trim(), birthDate: value(target, "birthDate"),
+    typeId: Number(value(target, "typeId")), breed: value(target, "breed").trim() };
   const added = await api("/customer/pets", { method: "POST", body });
   target.reset();
   $("#customer-add-pet").open = false;
@@ -1595,6 +1579,8 @@ onSubmit("invoice", async (target) => {
     .filter((item) => item.quantity > 0);
   if (!items.length) throw new Error("Chọn số lượng cho ít nhất một dịch vụ.");
   await showInvoice(await api("/invoices", { method: "POST", body: { visitId: Number(value(target, "visitId")), items } }));
+  $("#prices").replaceChildren();
+  renderPrices();
   message("Đã lập hóa đơn.");
   await Promise.allSettled([loadInvoices()]);
 });

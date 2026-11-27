@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=petclinic-shop-approval">
-  <script type="module" src="/app.js?v=petclinic-shop-approval"></script>
+  <link rel="stylesheet" href="/styles.css?v=petclinic-qr-invoices">
+  <script type="module" src="/app.js?v=petclinic-qr-invoices"></script>
 </head>
 <body>
   <header class="top">
@@ -401,6 +401,7 @@
                     <label>Tên thú cưng<input name="name" maxlength="120" required></label>
                     <div class="split">
                       <label>Ngày sinh<input name="birthDate" type="date" required></label>
+                      <label>Giống<input name="breed" maxlength="120" placeholder="Ví dụ Poodle"></label>
                       <label>Loài<select name="typeId" required></select></label>
                     </div>
                     <button id="customer-save-pet" disabled>Lưu thú cưng</button>
@@ -580,6 +581,7 @@
             <h2>Thêm thú cưng</h2>
             <label>Tên thú cưng<input name="name" maxlength="120" required></label>
             <label>Ngày sinh<input name="birthDate" type="date" required></label>
+            <label>Giống<input name="breed" maxlength="120" placeholder="Ví dụ Poodle"></label>
             <label>Loài<select name="typeId" required></select></label>
             <label>Chủ nuôi<select name="ownerId" required></select></label>
             <button>Lưu thú cưng</button>
@@ -688,30 +690,26 @@
             <button id="save-payment-qr" disabled>Cập nhật mã QR</button>
           </fieldset>
         </form>
-        <section class="card service-catalog">
-          <h2 id="service-catalog-title">Bảng giá dịch vụ</h2>
-          <p>Giá mới áp dụng cho hóa đơn lập sau khi lưu.</p>
-          <table class="billing-prices" aria-labelledby="service-catalog-title">
-            <thead><tr><th scope="col">Dịch vụ</th><th scope="col">Số tiền (VND)</th></tr></thead>
-            <tbody id="service-catalog"></tbody>
-          </table>
-          <details>
-            <summary>Thêm dịch vụ</summary>
-            <form id="service-add" class="card">
-              <label>Tên dịch vụ<input name="name" maxlength="120" required></label>
-              <label>Đơn giá (VND)<input name="unitPrice" type="number" min="0" max="1000000000" step="1" required></label>
-              <button>Thêm dịch vụ</button>
-            </form>
-          </details>
-        </section>
+        <details class="card">
+          <summary>Thêm dịch vụ vào bảng giá</summary>
+          <form id="service-add" class="card">
+            <label>Tên dịch vụ<input name="name" maxlength="120" required></label>
+            <label>Đơn giá (VND)<input name="unitPrice" type="number" min="0" max="1000000000" step="1" required></label>
+            <button>Thêm dịch vụ</button>
+          </form>
+        </details>
         <form id="invoice" class="card">
           <div class="split">
             <label>Thú cưng<select name="petId" required></select></label>
             <label>Lượt khám<select name="visitId" required></select></label>
           </div>
           <fieldset><legend>Dịch vụ trên hóa đơn</legend>
+            <div class="inline invoice-service-picker">
+              <label>Chọn dịch vụ<select id="invoice-service"></select></label>
+              <button id="invoice-service-add" class="secondary" type="button" disabled>Thêm vào hóa đơn</button>
+            </div>
             <table class="billing-prices">
-              <thead><tr><th scope="col">Dịch vụ và số lượng</th><th scope="col">Đơn giá</th></tr></thead>
+              <thead><tr><th scope="col">Dịch vụ và số lượng</th><th scope="col">Đơn giá</th><th scope="col">Thao tác</th></tr></thead>
               <tbody id="prices"></tbody>
             </table>
           </fieldset>

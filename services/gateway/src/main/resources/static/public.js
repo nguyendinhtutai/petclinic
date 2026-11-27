@@ -14,7 +14,19 @@ try {
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Không tải được hồ sơ.");
   add("h2", data.pet.name);
-  add("p", data.pet.petCode + " · Ngày sinh " + data.pet.birthDate);
+  const facts = document.createElement("dl");
+  facts.className = "booking-details";
+  profile.append(facts);
+  for (const [label, value] of [
+    ["Mã thú cưng", data.pet.petCode],
+    ["Ngày sinh", data.pet.birthDate.split("-").reverse().join("/")],
+    ["Tên chủ nuôi", data.ownerName],
+    ["Loài", data.species],
+    ["Giống", data.pet.breed]
+  ]) {
+    add("dt", label, facts);
+    add("dd", value || "Chưa cập nhật", facts);
+  }
   add("h2", "Lịch sử khám");
   if (!data.visitsAvailable) {
     add("p", "Lịch sử khám hiện không khả dụng.");

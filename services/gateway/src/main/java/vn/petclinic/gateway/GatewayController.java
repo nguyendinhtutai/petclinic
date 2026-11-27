@@ -36,13 +36,13 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 class GatewayController {
-    record Pet(long id, String petCode, String name, LocalDate birthDate, long typeId, long ownerId) {}
+    record Pet(long id, String petCode, String name, LocalDate birthDate, long typeId, long ownerId, String breed) {}
     record Owner(long id, String name, String phone, String address) {}
     record Visit(long id, long petId, LocalDate visitDate, String description) {}
     record PetType(long id, String name) {}
     record PetInput(@NotBlank @Size(max = 120) String name, @NotNull @PastOrPresent LocalDate birthDate,
-                    @NotNull @Positive Long typeId) {}
-    record NewPet(String name, LocalDate birthDate, long typeId, long ownerId) {}
+                    @NotNull @Positive Long typeId, @Size(max = 120) String breed) {}
+    record NewPet(String name, LocalDate birthDate, long typeId, long ownerId, String breed) {}
     record CustomerContact(String name, String phone) {}
     record BookingDetails(String ownerName, String contactPhone, String petBreed, String specialty, String petCondition) {}
     record Appointment(long id, long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status,
@@ -57,13 +57,13 @@ class GatewayController {
             this(appointment.id(), appointment.startTime(), appointment.endTime(), appointment.status(), appointment.details());
         }
     }
-    record PublicPet(String petCode, String name, LocalDate birthDate, long typeId) {
-        PublicPet(Pet pet) { this(pet.petCode(), pet.name(), pet.birthDate(), pet.typeId()); }
+    record PublicPet(String petCode, String name, LocalDate birthDate, long typeId, String breed) {
+        PublicPet(Pet pet) { this(pet.petCode(), pet.name(), pet.birthDate(), pet.typeId(), pet.breed()); }
     }
     record PublicVisit(LocalDate visitDate, String description) {}
     record History(List<Visit> visits, boolean available) {}
     record Details(Pet pet, Owner owner, List<Visit> visits, boolean visitsAvailable) {}
-    record PublicDetails(PublicPet pet, List<PublicVisit> visits, boolean visitsAvailable) {}
+    record PublicDetails(PublicPet pet, String ownerName, String species, List<PublicVisit> visits, boolean visitsAvailable) {}
 
     private static final Pattern PET_CODE = Pattern.compile("PET-[0-9]{6,19}");
     private static final Pattern PROXY_PATH = Pattern.compile("/api/[a-z]+(?:/[a-zA-Z0-9_-]+)*/?");
@@ -121,9 +121,13 @@ class GatewayController {
     @GetMapping("/api/public/pets/{code}")
     PublicDetails publicDetails(@PathVariable String code) {
         var pet = findPet(code);
+        var owner = customers.call(true, () -> upstream.get(customers.base, "/api/owners/" + pet.ownerId(), Owner.class));
+        String[] names = owner.name().strip().split("\\s+");
+        var types = customers.call(true, () -> upstream.get(customers.base, "/api/pets/types", PetType[].class));
+        var species = Arrays.stream(types).filter(type -> type.id() == pet.typeId()).map(PetType::name).findFirst().orElse(null);
         var history = history(pet.id());
         var publicVisits = history.visits().stream().map(visit -> new PublicVisit(visit.visitDate(), visit.description())).toList();
-        return new PublicDetails(new PublicPet(pet), publicVisits, history.available());
+        return new PublicDetails(new PublicPet(pet), names[names.length - 1], species, publicVisits, history.available());
     }
 
     @GetMapping("/api/customer/pets")
@@ -150,7 +154,7 @@ class GatewayController {
     ResponseEntity<?> createCustomerPet(@Valid @RequestBody PetInput input, HttpServletRequest request) throws IOException {
         long ownerId = customerOwner(request);
         var result = write(customers, "/api/pets", HttpMethod.POST,
-                new NewPet(input.name().strip(), input.birthDate(), input.typeId(), ownerId));
+                new NewPet(input.name().strip(), input.birthDate(), input.typeId(), ownerId, input.breed()));
         if (result.getStatusCode().value() != 201) return result;
         return ResponseEntity.status(HttpStatus.CREATED).body(new PublicPet(json.readValue(result.getBody(), Pet.class)));
     }
@@ -216,6 +220,15 @@ class GatewayController {
         var pet = ownedPet(code, request);
         return billing.call(true, () -> upstream.get(billing.base,
                 "/api/invoices/" + id + "/for-pet/" + pet.id(), JsonNode.class));
+    }
+
+    @GetMapping(value = "/api/customer/pets/{code}/invoices/{id}/payment-qr", produces = MediaType.IMAGE_PNG_VALUE)
+    ResponseEntity<byte[]> customerPaymentQr(@PathVariable String code, @PathVariable @Positive long id,
+                                              HttpServletRequest request) {
+        var invoice = customerInvoice(code, id, request);
+        if (!invoice.path("paid").isBoolean() || invoice.path("paid").booleanValue())
+            throw ApiException.missing("Hóa đơn không còn chờ thanh toán.");
+        return paymentQr();
     }
 
     @GetMapping("/api/shop/payment-qr")
