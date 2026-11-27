@@ -3,13 +3,20 @@ package vn.petclinic.billing;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -20,6 +27,15 @@ import org.springframework.web.bind.annotation.*;
 interface Prices extends JpaRepository<ServicePrice, Long> {}
 interface Invoices extends JpaRepository<Invoice, Long> {
     boolean existsByVisitId(long visitId);
+
+    @Query("""
+            select i from Invoice i
+            where (:petId is null or i.petId = :petId or i.petId is null)
+                and i.createdAt >= coalesce(:start, i.createdAt)
+                and (i.createdAt < :end or :allDays = true)
+            order by i.createdAt desc, i.id desc
+            """)
+    List<Invoice> matching(Long petId, Instant start, Instant end, boolean allDays);
 }
 
 @RestController
@@ -30,6 +46,12 @@ class BillingController {
     record InvoiceInput(@NotNull @Positive Long visitId,
                         @NotEmpty @Size(max = 100) List<@NotNull @Valid LineInput> items) {}
     record Visit(long petId) {}
+    record VisitIdentity(long id, long petId) {}
+    record InvoiceSummary(long id, long visitId, String ownerName, String petName, Instant createdAt, long total) {
+        InvoiceSummary(Invoice value) {
+            this(value.id, value.visitId, value.ownerName, value.petName, value.createdAt, value.total);
+        }
+    }
     record Pet(String name, long ownerId) {}
     record Owner(String name) {}
     record Line(long priceId, String name, int quantity, long unitPrice, long lineTotal) {
@@ -76,6 +98,7 @@ class BillingController {
         var owner = upstream.get(customers, "/api/owners/" + pet.ownerId(), Owner.class);
         var invoice = new Invoice();
         invoice.visitId = input.visitId();
+        invoice.petId = visit.petId();
         invoice.petName = pet.name();
         invoice.ownerName = owner.name();
         invoice.createdAt = Instant.now();
@@ -108,6 +131,25 @@ class BillingController {
             }
             throw error;
         }
+    }
+
+    @Transactional(readOnly = true)
+    @GetMapping("/invoices")
+    List<InvoiceSummary> list(@RequestParam(required = false) @Positive Long petId,
+                              @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        var offset = ZoneOffset.ofHours(7);
+        var start = date == null ? null : date.atStartOfDay().toInstant(offset);
+        var end = date == null ? null : date.plusDays(1).atStartOfDay().toInstant(offset);
+        var matches = invoices.matching(petId, start, end, date == null);
+        Set<Long> legacyVisits = Set.of();
+        if (petId != null && matches.stream().anyMatch(invoice -> invoice.petId == null)) {
+            var history = upstream.get(visits, "/api/visits?petId=" + petId, VisitIdentity[].class);
+            legacyVisits = Arrays.stream(history).filter(visit -> visit.petId() == petId)
+                    .map(VisitIdentity::id).collect(Collectors.toSet());
+        }
+        var legacy = legacyVisits;
+        return matches.stream().filter(invoice -> petId == null || petId.equals(invoice.petId) || legacy.contains(invoice.visitId))
+                .map(InvoiceSummary::new).toList();
     }
 
     @Transactional(readOnly = true)

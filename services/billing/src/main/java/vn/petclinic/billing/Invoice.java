@@ -12,6 +12,7 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;
     long visitId;
+    Long petId;
     String ownerName;
     String petName;
     Instant createdAt;

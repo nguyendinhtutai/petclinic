@@ -43,11 +43,37 @@ class BillingTest {
         when(prices.findAllById(List.of(1L))).thenReturn(List.of(price));
         when(invoices.saveAndFlush(any(Invoice.class))).thenAnswer(call -> {
             Invoice invoice = call.getArgument(0);
+            assertThat(invoice.petId).isEqualTo(2);
             invoice.id = 11L;
             return invoice;
         });
         mvc.perform(request()).andExpect(status().isCreated()).andExpect(jsonPath("$.total").value(300000))
                 .andExpect(jsonPath("$.items[0].unitPrice").value(150000));
+    }
+
+    @Test
+    void listsLegacyAndNewInvoicesForTheSelectedPetOnClinicDate() throws Exception {
+        var old = invoice(11, 21, null);
+        var current = invoice(12, 22, 2L);
+        var unrelated = invoice(13, 23, null);
+        when(invoices.matching(2L, Instant.parse("2026-11-26T17:00:00Z"),
+                Instant.parse("2026-11-27T17:00:00Z"), false)).thenReturn(List.of(current, unrelated, old));
+        when(upstream.get("http://visits", "/api/visits?petId=2", BillingController.VisitIdentity[].class))
+                .thenReturn(new BillingController.VisitIdentity[]{new BillingController.VisitIdentity(21, 2),
+                        new BillingController.VisitIdentity(23, 3)});
+        mvc.perform(get("/api/invoices").param("petId", "2").param("date", "2026-11-27"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(12)).andExpect(jsonPath("$[1].id").value(11))
+                .andExpect(jsonPath("$[1].items").doesNotExist());
+    }
+
+    private Invoice invoice(long id, long visitId, Long petId) {
+        var invoice = new Invoice();
+        invoice.id = id;
+        invoice.visitId = visitId;
+        invoice.petId = petId;
+        invoice.createdAt = Instant.parse("2026-11-27T08:00:00Z");
+        return invoice;
     }
 
     @Test
