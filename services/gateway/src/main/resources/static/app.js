@@ -13,6 +13,12 @@ let session;
 let loginRole = "CUSTOMER";
 let registering = false;
 let calendarVersion = 0;
+let ownerVersion = 0;
+let petVersion = 0;
+let appointmentVersion = 0;
+let invoiceVersion = 0;
+let customerPet;
+let appointmentNames = { pets: new Map(), vets: new Map() };
 let qrUrl;
 let selectionVersion = 0;
 let loadVersion = 0;
@@ -60,9 +66,21 @@ function value(target, name) {
   return target.elements.namedItem(name).value;
 }
 
-function options(select, values, label) {
+function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+}
+
+const dateTime = new Intl.DateTimeFormat("vi-VN", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh"
+});
+
+function filters(target) {
+  return new URLSearchParams([...new FormData(target)].filter(([, entry]) => entry));
+}
+
+function options(select, values, label, placeholder = "Chọn…") {
   const previous = select.value;
-  select.replaceChildren(new Option("Chọn…", ""));
+  select.replaceChildren(new Option(placeholder, ""));
   for (const item of values) select.add(new Option(label(item), item.id));
   if (values.some((item) => String(item.id) === previous)) select.value = previous;
 }
@@ -92,7 +110,7 @@ async function run(task, button) {
   } catch (error) {
     message(error.message || "Không kết nối được với phòng khám.", true);
   } finally {
-    if (button && button.id !== "book-button") button.disabled = false;
+    if (button && !["book-button", "customer-book-button"].includes(button.id)) button.disabled = false;
   }
 }
 
@@ -109,10 +127,64 @@ async function loadOwners(q = "") {
   ]);
   records($("#owner-list"), found ?? all, (owner) => [
     element("strong", owner.name),
-    element("span", owner.phone + " · " + owner.address)
+    element("span", owner.phone + " · " + owner.address),
+    action("Xem chi tiết", () => showOwner(owner.id))
   ], "Không tìm thấy chủ nuôi.");
   options(form("pet-add").elements.ownerId, all, (owner) => owner.name);
   options(form("pet-add").elements.typeId, types, (type) => type.name);
+}
+
+async function openPet(code) {
+  if (location.hash !== "#pets") {
+    history.replaceState(null, "", "#pets");
+    await navigate();
+  }
+  await showPet(code);
+}
+
+async function showOwner(id) {
+  const current = ++ownerVersion;
+  const [owner, pets] = await Promise.all([api("/owners/" + id), api("/pets?ownerId=" + id)]);
+  if (current !== ownerVersion) return;
+  const target = $("#owner-detail");
+  const editor = document.createElement("form");
+  editor.className = "card";
+  const fields = [["name", "Họ và tên", 120], ["phone", "Số điện thoại", 32], ["address", "Địa chỉ", 240]];
+  for (const [name, title, limit] of fields) {
+    const label = element("label", title);
+    const input = document.createElement("input");
+    Object.assign(input, { name, value: owner[name], maxLength: limit, required: true });
+    if (name === "phone") input.type = "tel";
+    label.append(input);
+    editor.append(label);
+  }
+  const save = element("button", "Lưu thay đổi");
+  editor.append(save);
+  editor.addEventListener("submit", (event) => {
+    event.preventDefault();
+    run(async () => {
+      await api("/owners/" + id, { method: "PUT", body: Object.fromEntries(new FormData(editor)) });
+      await loadOwners(value(form("owner-search"), "q"));
+      await showOwner(id);
+      message("Đã cập nhật chủ nuôi.");
+    }, save);
+  });
+  const list = element("div", undefined, "records");
+  records(list, pets, (pet) => [element("strong", pet.name), element("span", pet.petCode),
+    action("Xem hồ sơ", () => openPet(pet.petCode))], "Chủ nuôi chưa có thú cưng.");
+  const remove = action("Xóa chủ nuôi", async () => {
+    if (!window.confirm("Xóa hồ sơ chủ nuôi " + owner.name + "?")) return;
+    await api("/owners/" + id, { method: "DELETE" });
+    target.hidden = true;
+    await loadOwners(value(form("owner-search"), "q"));
+    message("Đã xóa chủ nuôi.");
+  });
+  remove.disabled = pets.length > 0;
+  target.replaceChildren(element("h2", owner.name + " · #" + owner.id), editor,
+    element("h3", "Thú cưng"), list, remove);
+  if (pets.length) target.append(element("p", "Hồ sơ còn thú cưng nên chưa thể xóa."));
+  target.hidden = false;
+  target.scrollIntoView({ block: "nearest" });
 }
 
 async function loadVets() {
@@ -122,21 +194,49 @@ async function loadVets() {
 }
 
 async function showPet(code) {
+  const current = ++petVersion;
   const data = await api("/pet-details/" + encodeURIComponent(code.trim().toUpperCase()));
+  if (current !== petVersion) return;
   const detail = $("#pet-detail");
+  const publicLink = element("a", "Mở hồ sơ công khai ↗");
+  publicLink.href = "/pet/" + encodeURIComponent(data.pet.petCode);
+  publicLink.target = "_blank";
+  publicLink.rel = "noopener";
+  const qr = element("div", undefined, "qr-preview");
   detail.replaceChildren(
     element("h2", data.pet.name + " · " + data.pet.petCode),
-    element("p", "Ngày sinh " + data.pet.birthDate),
-    element("p", "Chủ nuôi " + data.owner.name + " · " + data.owner.phone + " · " + data.owner.address),
-    element("h2", "Lịch sử khám")
+    element("h3", "Hồ sơ và chủ nuôi · AWS"),
+    element("p", "Ngày sinh " + data.pet.birthDate + " · Hồ sơ #" + data.pet.id),
+    element("p", data.owner.name + " · " + data.owner.phone + " · " + data.owner.address),
+    publicLink, qr,
+    element("h3", "Lịch sử khám · GCP")
   );
-  if (!data.visitsAvailable) detail.append(element("p", "Lịch sử khám hiện không khả dụng.", "warning"));
+  if (!data.visitsAvailable) detail.append(element("p", "GCP đang gián đoạn. Bạn vẫn xem được hồ sơ và chủ nuôi trên AWS.", "warning"));
   else if (data.visits.length) {
     const list = element("ul");
     for (const visit of data.visits) list.append(element("li", visit.visitDate + " · " + visit.description));
     detail.append(list);
   } else detail.append(element("p", "Chưa có lượt khám."));
+  detail.append(action("Ghi lượt khám mới", async () => {
+    history.replaceState(null, "", "#visits");
+    await navigate();
+    form("visit-add").elements.petId.value = data.pet.id;
+  }));
   detail.hidden = false;
+  detail.scrollIntoView({ block: "nearest" });
+  try {
+    const blob = await api("/pets/" + data.pet.petCode + "/qr", { binary: true });
+    if (current !== petVersion) return;
+    const url = URL.createObjectURL(blob);
+    const image = element("img");
+    image.alt = "Mã QR hồ sơ " + data.pet.petCode;
+    image.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
+    image.addEventListener("error", () => URL.revokeObjectURL(url), { once: true });
+    image.src = url;
+    qr.append(image);
+  } catch {
+    if (current === petVersion) qr.append(element("p", "Chưa tải được mã QR.", "warning"));
+  }
 }
 
 async function loadPets() {
@@ -144,6 +244,14 @@ async function loadPets() {
     element("strong", pet.name + " · " + pet.petCode),
     action("Xem hồ sơ", () => showPet(pet.petCode))
   ]);
+}
+
+async function loadVisits() {
+  const target = form("visit-add");
+  const pets = await api("/pets");
+  options(target.elements.petId, pets, (pet) => pet.name + " · " + pet.petCode);
+  target.elements.visitDate.max = today();
+  if (!target.elements.visitDate.value) target.elements.visitDate.value = today();
 }
 
 function invalidateSlots() {
@@ -154,25 +262,29 @@ function invalidateSlots() {
 }
 
 async function appointmentHistory() {
-  const pet = form("booking").elements.petId.value;
+  const current = ++appointmentVersion;
   const target = $("#appointment-list");
-  if (!pet) {
-    target.replaceChildren(element("p", "Chọn thú cưng để xem lịch."));
-    return;
-  }
-  const history = await api("/appointments?petId=" + pet);
-  if (pet !== form("booking").elements.petId.value) return;
+  const history = await api("/appointments?" + filters(form("appointment-filter")));
+  if (current !== appointmentVersion) return;
   records(target, history, (booking) => {
-    const entry = [element("strong", booking.startTime.slice(0, 10) + " · " + clock.format(new Date(booking.startTime))),
-      element("span", statuses[booking.status])];
-    if (booking.status === "BOOKED") entry.push(action("Hủy lịch", async () => {
-      await api("/appointments/" + booking.id, { method: "PATCH", body: { status: "CANCELLED" } });
+    const entry = [element("strong", dateTime.format(new Date(booking.startTime))),
+      element("span", (appointmentNames.pets.get(booking.petId) ?? "Thú cưng #" + booking.petId) + " · "
+        + (appointmentNames.vets.get(booking.vetId) ?? "Bác sĩ #" + booking.vetId)),
+      element("span", statuses[booking.status], "state")];
+    const update = (status, label, result) => action(label, async () => {
+      if (status === "CANCELLED" && !window.confirm("Hủy lịch hẹn này?")) return;
+      await api("/appointments/" + booking.id, { method: "PATCH", body: { status } });
       invalidateSlots();
       await appointmentHistory();
-      message("Đã hủy lịch.");
-    }));
+      message(result);
+    });
+    if (booking.status === "BOOKED") entry.push(update("CONFIRMED", "Xác nhận", "Đã xác nhận lịch hẹn."));
+    if (booking.status === "BOOKED" || booking.status === "CONFIRMED") {
+      entry.push(update("CANCELLED", "Hủy lịch", "Đã hủy lịch hẹn."));
+    }
+    if (booking.status === "CONFIRMED") entry.push(update("COMPLETED", "Đã khám", "Đã cập nhật lịch hẹn."));
     return entry;
-  }, "Thú cưng chưa có lịch hẹn.");
+  }, "Không có lịch hẹn phù hợp.");
 }
 
 async function loadBooking() {
@@ -180,9 +292,9 @@ async function loadBooking() {
   const [pets, vets] = await Promise.all([api("/pets"), api("/vets")]);
   options(booking.elements.petId, pets, (pet) => pet.name + " · " + pet.petCode);
   options(booking.elements.vetId, vets, (vet) => vet.name);
-  if (!booking.elements.date.value) {
-    booking.elements.date.value = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
-  }
+  options(form("appointment-filter").elements.vetId, vets, (vet) => vet.name, "Tất cả");
+  appointmentNames = { pets: new Map(pets.map((pet) => [pet.id, pet.name])), vets: new Map(vets.map((vet) => [vet.id, vet.name])) };
+  if (!booking.elements.date.value) booking.elements.date.value = today();
   invalidateSlots();
   await appointmentHistory();
 }
@@ -194,9 +306,12 @@ async function slots() {
   const pending = ++selectionVersion;
   const values = await api("/appointments/available?" + query);
   if (pending !== selectionVersion) return;
-  const target = $("#slots");
+  renderSlots(values, $("#slots"), $("#slot-field"), $("#book-button"));
+}
+
+function renderSlots(values, target, field, button) {
   target.replaceChildren();
-  $("#book-button").disabled = true;
+  button.disabled = true;
   for (const item of values) {
     const label = element("label", undefined, "slot");
     const input = element("input");
@@ -204,12 +319,12 @@ async function slots() {
     input.name = "startTime";
     input.value = item.startTime;
     input.disabled = !item.available;
-    input.addEventListener("change", () => { $("#book-button").disabled = false; });
+    input.addEventListener("change", () => { button.disabled = false; });
     label.title = item.available ? "Còn trống" : "Đã có lịch";
     label.append(input, element("span", clock.format(new Date(item.startTime))));
     target.append(label);
   }
-  $("#slot-field").hidden = false;
+  field.hidden = false;
 }
 
 async function visitOptions() {
@@ -231,6 +346,7 @@ function showTotal() {
 async function loadBilling() {
   const [pets, prices] = await Promise.all([api("/pets"), api("/prices")]);
   options(form("invoice").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode);
+  options(form("invoice-filter").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode, "Tất cả");
   const target = $("#prices");
   target.replaceChildren();
   for (const price of prices) {
@@ -247,7 +363,40 @@ async function loadBilling() {
     target.append(label);
   }
   showTotal();
-  await visitOptions();
+  await Promise.all([visitOptions(), loadInvoices()]);
+}
+
+async function loadInvoices() {
+  const current = ++invoiceVersion;
+  const items = await api("/invoices?" + filters(form("invoice-filter")));
+  if (current !== invoiceVersion) return;
+  records($("#invoice-list"), items, (invoice) => [...invoiceSummary(invoice),
+    action("Xem chi tiết", async () => showInvoice(await api("/invoices/" + invoice.id)))], "Không có hóa đơn phù hợp.");
+}
+
+function invoiceSummary(invoice) {
+  return [element("strong", "#" + invoice.id + " · " + invoice.petName),
+    element("span", dateTime.format(new Date(invoice.createdAt))), element("span", currency.format(invoice.total))];
+}
+
+function invoiceLines(items) {
+  const wrapper = element("div", undefined, "table-scroll");
+  const table = element("table");
+  const headings = table.createTHead().insertRow();
+  for (const title of ["Dịch vụ", "Số lượng", "Đơn giá", "Thành tiền"]) {
+    const cell = element("th", title);
+    cell.scope = "col";
+    headings.append(cell);
+  }
+  const body = table.createTBody();
+  for (const item of items) {
+    const row = body.insertRow();
+    for (const data of [item.name, item.quantity, currency.format(item.unitPrice), currency.format(item.lineTotal)]) {
+      row.insertCell().textContent = data;
+    }
+  }
+  wrapper.append(table);
+  return wrapper;
 }
 
 function showInvoice(invoice) {
@@ -255,6 +404,8 @@ function showInvoice(invoice) {
   target.replaceChildren(
     element("h2", "Hóa đơn #" + invoice.id),
     element("p", invoice.ownerName + " · " + invoice.petName),
+    element("p", "Ngày lập " + dateTime.format(new Date(invoice.createdAt)) + " · Lượt khám #" + invoice.visitId),
+    invoiceLines(invoice.items),
     element("p", "Tổng tiền " + currency.format(invoice.total)),
     action("Tải PDF", async () => {
       const blob = await api("/invoices/" + invoice.id + "/pdf", { binary: true });
@@ -267,30 +418,104 @@ function showInvoice(invoice) {
     })
   );
   target.hidden = false;
+  target.scrollIntoView({ block: "nearest" });
 }
 
-const statuses = { BOOKED: "Đã đặt", CANCELLED: "Đã hủy", COMPLETED: "Đã khám" };
+const statuses = { BOOKED: "Chờ xác nhận", CONFIRMED: "Đã xác nhận", CANCELLED: "Đã hủy", COMPLETED: "Đã khám" };
+
+async function loadOverview() {
+  const metrics = [
+    ["appointments", "/appointments?date=" + today(), (items) => items.filter((item) => item.status !== "CANCELLED").length],
+    ["pets", "/pets", (items) => items.length],
+    ["invoices", "/invoices", (items) => items.length]
+  ];
+  await Promise.all([
+    ...metrics.map(async ([name, path, count]) => {
+      const target = $("#metric-" + name);
+      target.textContent = "…";
+      try { target.textContent = count(await api(path)); }
+      catch { target.textContent = "—"; }
+    }),
+    ...["aws", "gcp"].map(async (cloud) => {
+      const target = $("#health-" + cloud);
+      target.textContent = "Đang kiểm tra";
+      delete target.dataset.state;
+      let healthy = false;
+      try { healthy = (await api("/system/health/" + cloud)).status === "UP"; }
+      catch { /* Dịch vụ hoặc đường kết nối hiện không phản hồi. */ }
+      target.dataset.state = healthy ? "up" : "down";
+      target.textContent = healthy ? "Hoạt động" : "Gián đoạn";
+    })
+  ]);
+}
 
 async function loadCustomerPets() {
   const pets = await api("/customer/pets");
   records($("#customer-pets"), pets, (pet) => [
     element("strong", pet.name),
     element("span", pet.petCode + " · Ngày sinh " + pet.birthDate),
-    action("Xem lịch khám", async () => {
-      const current = ++calendarVersion;
-      $("#customer-appointments").hidden = true;
-      const appointments = await api("/customer/pets/" + encodeURIComponent(pet.petCode) + "/appointments");
-      if (current !== calendarVersion) return;
-      $("#customer-calendar-title").textContent = "Lịch khám của " + pet.name;
-      records($("#customer-calendar"), appointments, (item) => [
-        element("strong", new Intl.DateTimeFormat("vi-VN", {
-          dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh"
-        }).format(new Date(item.startTime))),
-        element("span", statuses[item.status] ?? item.status)
-      ], "Thú cưng chưa có lịch khám.");
-      $("#customer-appointments").hidden = false;
-    })
+    action("Lịch khám và hóa đơn", () => showCustomerPet(pet))
   ], "Tài khoản chưa có thú cưng. Bạn có thể liên hệ phòng khám để thêm hồ sơ.");
+}
+
+function customerPath() {
+  return "/customer/pets/" + encodeURIComponent(customerPet.petCode);
+}
+
+function resetCustomerSlots() {
+  calendarVersion++;
+  $("#customer-slot-field").hidden = true;
+  $("#customer-slots").replaceChildren();
+  $("#customer-book-button").disabled = true;
+}
+
+async function customerHistory() {
+  const pet = customerPet;
+  const appointments = await api(customerPath() + "/appointments");
+  if (pet !== customerPet) return;
+  records($("#customer-calendar"), appointments, (item) => [
+    element("strong", dateTime.format(new Date(item.startTime))),
+    element("span", statuses[item.status] ?? item.status, "state")
+  ], "Thú cưng chưa có lịch khám.");
+}
+
+async function showCustomerPet(pet) {
+  customerPet = pet;
+  resetCustomerSlots();
+  const path = customerPath();
+  const booking = form("customer-booking");
+  options(booking.elements.vetId, [], (vet) => vet.name);
+  booking.elements.date.value = today();
+  $("#customer-calendar-title").textContent = pet.name + " · " + pet.petCode;
+  $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
+  $("#customer-invoice-list").textContent = "Đang tải hóa đơn…";
+  $("#customer-appointments").hidden = false;
+  $("#customer-invoices").hidden = false;
+  await Promise.all([
+    api("/customer/vets").then((vets) => {
+      if (pet === customerPet) options(booking.elements.vetId, vets, (vet) => vet.name);
+    }),
+    customerHistory().catch((error) => {
+      if (pet === customerPet) $("#customer-calendar").textContent = error.message;
+    }),
+    api(path + "/invoices").then((invoices) => {
+      if (pet === customerPet) records($("#customer-invoice-list"), invoices, invoiceSummary, "Thú cưng chưa có hóa đơn.");
+    }).catch((error) => {
+      if (pet === customerPet) $("#customer-invoice-list").textContent = error.message;
+    })
+  ]);
+}
+
+async function customerSlots() {
+  const booking = form("customer-booking");
+  if (!booking.reportValidity()) return;
+  resetCustomerSlots();
+  const pending = calendarVersion;
+  const params = new URLSearchParams({ vetId: value(booking, "vetId"), date: value(booking, "date") });
+  const available = await api(customerPath() + "/appointments/available?" + params);
+  if (pending === calendarVersion) {
+    renderSlots(available, $("#customer-slots"), $("#customer-slot-field"), $("#customer-book-button"));
+  }
 }
 
 async function loadShopReviews() {
@@ -307,7 +532,7 @@ async function loadShopReviews() {
   ], "Chưa có yêu cầu đăng ký.");
 }
 
-const views = { home: async () => {}, owners: loadOwners, vets: loadVets, pets: loadPets, appointments: loadBooking,
+const views = { home: loadOverview, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
   billing: loadBilling, "shop-review": loadShopReviews };
 
 async function navigate() {
@@ -442,11 +667,33 @@ onSubmit("pet-add", async (target) => {
   result.append(image);
 });
 onSubmit("pet-search", (target) => showPet(value(target, "code")));
+onSubmit("visit-add", async (target) => {
+  const payload = Object.fromEntries(new FormData(target));
+  payload.petId = Number(payload.petId);
+  payload.description = payload.description.trim();
+  const visit = await api("/visits", { method: "POST", body: payload });
+  target.elements.description.value = "";
+  const result = $("#visit-result");
+  result.replaceChildren(element("h2", "Đã lưu lượt khám #" + visit.id),
+    element("p", visit.visitDate + " · " + visit.description),
+    action("Lập hóa đơn cho lượt khám", async () => {
+      history.replaceState(null, "", "#billing");
+      await navigate();
+      form("invoice").elements.petId.value = String(visit.petId);
+      await visitOptions();
+      form("invoice").elements.visitId.value = String(visit.id);
+      form("invoice").scrollIntoView({ block: "nearest" });
+    }));
+  result.hidden = false;
+  message("Đã lưu lượt khám trên GCP.");
+});
+onSubmit("appointment-filter", appointmentHistory);
+onSubmit("invoice-filter", loadInvoices);
+$("#refresh-overview").addEventListener("click", () => run(loadOverview, $("#refresh-overview")));
 $("#load-slots").addEventListener("click", () => run(slots, $("#load-slots")));
 form("booking").addEventListener("change", (event) => {
   if (event.target.name === "startTime") return;
   invalidateSlots();
-  if (event.target.name === "petId") run(appointmentHistory);
 });
 onSubmit("booking", async (target) => {
   const startTime = value(target, "startTime");
@@ -455,12 +702,41 @@ onSubmit("booking", async (target) => {
     await api("/appointments", { method: "POST", body: {
       petId: Number(value(target, "petId")), vetId: Number(value(target, "vetId")), startTime
     } });
-    await slots();
-    await appointmentHistory();
     message("Đã đặt lịch thành công.");
+    await Promise.allSettled([slots(), appointmentHistory()]);
   } catch (error) {
-    if (error.code === "SLOT_CONFLICT") await slots().catch(() => invalidateSlots());
+    if (error.code === "SLOT_CONFLICT") {
+      invalidateSlots();
+      await slots().catch(() => invalidateSlots());
+    }
     else $("#book-button").disabled = false;
+    throw error;
+  }
+});
+$("#customer-load-slots").addEventListener("click", () => run(customerSlots, $("#customer-load-slots")));
+form("customer-booking").addEventListener("change", (event) => {
+  if (event.target.name !== "startTime") resetCustomerSlots();
+});
+onSubmit("customer-booking", async (target) => {
+  const startTime = value(target, "startTime");
+  if (!startTime) return;
+  const pet = customerPet;
+  try {
+    await api(customerPath() + "/appointments", {
+      method: "POST", body: { vetId: Number(value(target, "vetId")), startTime }
+    });
+    message("Đã đặt lịch thành công. Phòng khám sẽ xác nhận lịch hẹn.");
+    if (pet === customerPet) {
+      resetCustomerSlots();
+      await Promise.allSettled([customerSlots(), customerHistory()]);
+    }
+  } catch (error) {
+    if (pet === customerPet) {
+      if (error.code === "SLOT_CONFLICT") {
+        resetCustomerSlots();
+        await customerSlots().catch(resetCustomerSlots);
+      } else $("#customer-book-button").disabled = false;
+    }
     throw error;
   }
 });
@@ -472,6 +748,7 @@ onSubmit("invoice", async (target) => {
   if (!items.length) throw new Error("Chọn số lượng cho ít nhất một dịch vụ.");
   showInvoice(await api("/invoices", { method: "POST", body: { visitId: Number(value(target, "visitId")), items } }));
   message("Đã lập hóa đơn.");
+  await Promise.allSettled([loadInvoices()]);
 });
 onSubmit("invoice-find", async (target) => showInvoice(await api("/invoices/" + value(target, "id"))));
 window.addEventListener("hashchange", navigate);

@@ -16,4 +16,13 @@ bash tests/smoke-test.sh
 | QR | Máy khách → CloudFront → ALB nội bộ → gateway | Trang `/pet.html` tải hồ sơ công khai |
 | Visits gián đoạn | Gateway AWS → visits GCP lỗi | 200, visits=[] và visitsAvailable=false |
 
+## Thử trên giao diện
+
+1. Trong **Hồ sơ thú cưng**, mở mã `PET-000001`. Kiểm tra thông tin thú cưng và chủ nuôi từ AWS, lịch sử khám từ GCP và mã QR. Mở liên kết công khai để kiểm tra payload loại thông tin chủ nuôi.
+2. Trong **Lượt khám**, ghi một lượt khám, bấm **Lập hóa đơn cho lượt khám**, chọn dịch vụ. So sánh số lượng, đơn giá, thành tiền và ngày lập giữa chi tiết trên web và PDF.
+3. Đặt lịch từ tài khoản người dùng có thú cưng. Trong shop, lọc **Tất cả lịch hẹn** theo ngày, bác sĩ và trạng thái. Xác nhận rồi hủy lịch thử. Nếu người khác vừa đặt cùng khung, giao diện hiển thị lỗi trùng bác sĩ hoặc thú cưng và tải lại khung giờ.
+4. Trong **Tổng quan**, nút cập nhật kiểm tra health của Customers và Billing trên AWS. Với GCP, gateway gọi các điểm đọc của Vets, Visits và Appointments qua Cloud Run để kiểm tra được cả đường kết nối lẫn service phía sau.
+
+Hóa đơn mới ghi lại ID thú cưng trên AWS. Khi lọc hóa đơn cũ chưa có ID thú cưng, Billing đối chiếu mã lượt khám với GCP.
+
 Để thử gián đoạn local, dừng riêng service visits bằng `docker compose stop visits`, đặt `EXPECT_VISITS_AVAILABLE=false` khi chạy smoke rồi khởi động visits bằng `docker compose start visits`. Khi dùng CLI, thêm cùng `-f` và `--env-file` như khi khởi chạy. Khi breaker đã mở thì chờ khoảng 15 giây trước khi kiểm tra phục hồi. Dùng cùng URL web để kiểm tra hồ sơ công khai từ mã QR sau khi luồng liên cloud phục hồi. Ghi thời điểm và kết quả vào `docs/evidence/`.

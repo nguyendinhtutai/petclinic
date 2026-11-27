@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
-  <link rel="stylesheet" href="/styles.css?v=portals">
-  <script type="module" src="/app.js?v=portals"></script>
+  <link rel="stylesheet" href="/styles.css?v=clinic-workflows">
+  <script type="module" src="/app.js?v=clinic-workflows"></script>
 </head>
 <body>
   <header class="top">
@@ -16,6 +16,7 @@
     <nav id="public-nav" class="site-nav" aria-label="Trang chủ PetClinic">
       <a href="#start">Trang chủ</a>
       <a href="#services">Dịch vụ</a>
+      <button class="secondary" type="button" data-login-role="CUSTOMER">Đăng nhập</button>
       <button class="secondary" type="button" data-login-role="SHOP">Dành cho shop</button>
     </nav>
     <form id="logout-form" class="access" hidden>
@@ -28,10 +29,10 @@
       <img class="store-photo" src="/clinic-pets.jpg" alt="" width="1200" height="800" fetchpriority="high">
       <div class="store-hero-inner">
         <div class="store-copy">
-          <h1>Chăm sóc thú cưng <em>thật dễ dàng</em></h1>
-          <p>Tra cứu hồ sơ và lịch khám cho thú cưng của bạn tại PetClinic.</p>
+          <h1>Thú cưng khỏe,<em> cả nhà vui!</em></h1>
+          <p>Đặt lịch khám, xem hồ sơ và theo dõi hóa đơn của thú cưng ngay trên PetClinic.</p>
           <div class="store-actions">
-            <button type="button" data-login-role="CUSTOMER">Đăng nhập người dùng <span aria-hidden="true">→</span></button>
+            <button type="button" data-login-role="CUSTOMER">Đặt lịch khám <span aria-hidden="true">→</span></button>
             <button type="button" class="secondary" data-login-role="SHOP">Đăng nhập shop</button>
           </div>
           <p id="store-notice" role="status" class="warning" hidden></p>
@@ -41,9 +42,9 @@
     <section id="services" class="store-services">
       <h2>Dịch vụ PetClinic</h2>
       <div class="service-grid">
-        <article><h3>Hồ sơ thú cưng</h3><p>Xem thông tin và mã hồ sơ của thú cưng trong tài khoản.</p></article>
-        <article><h3>Lịch khám</h3><p>Kiểm tra ngày giờ và trạng thái các lịch khám đã đặt.</p></article>
-        <article><h3>Quản lý phòng khám</h3><p>Tiếp nhận chủ nuôi, đặt lịch và lập hóa đơn trong khu vực shop.</p></article>
+        <article><span class="service-symbol" aria-hidden="true">🐾</span><h3>Hồ sơ thú cưng</h3><p>Xem hồ sơ và mã QR của thú cưng.</p></article>
+        <article><span class="service-symbol" aria-hidden="true">🗓️</span><h3>Lịch khám</h3><p>Chọn bác sĩ và theo dõi lịch đã đặt.</p></article>
+        <article><span class="service-symbol" aria-hidden="true">🧾</span><h3>Hóa đơn</h3><p>Xem ngày lập và chi phí khám.</p></article>
       </div>
     </section>
   </main>
@@ -79,13 +80,28 @@
   <main id="customer-dashboard" class="customer-screen" hidden>
     <div class="customer-heading">
       <h1>Thú cưng của tôi</h1>
-      <p>Chọn thú cưng để xem lịch khám đã đặt.</p>
+      <p>Đặt lịch và xem lịch hẹn, hóa đơn theo từng thú cưng.</p>
     </div>
     <p id="customer-notice" role="status" aria-live="polite" hidden></p>
     <div id="customer-pets" class="customer-pets"></div>
     <section id="customer-appointments" class="card" hidden>
       <h2 id="customer-calendar-title">Lịch khám</h2>
+      <form id="customer-booking" class="card">
+        <h3>Đặt lịch khám</h3>
+        <div class="split">
+          <label>Bác sĩ<select name="vetId" required></select></label>
+          <label>Ngày khám<input name="date" type="date" required></label>
+        </div>
+        <button type="button" id="customer-load-slots" class="secondary">Xem khung giờ</button>
+        <fieldset id="customer-slot-field" hidden><legend>Khung giờ</legend><div id="customer-slots" class="slots"></div></fieldset>
+        <button id="customer-book-button" disabled>Đặt lịch</button>
+      </form>
+      <h3>Lịch hẹn của tôi</h3>
       <div id="customer-calendar" class="records"></div>
+    </section>
+    <section id="customer-invoices" class="card" hidden>
+      <h2>Hóa đơn của tôi</h2>
+      <div id="customer-invoice-list" class="records"></div>
     </section>
   </main>
   <main id="shop-status" class="customer-screen" hidden>
@@ -101,6 +117,7 @@
       <a href="#owners">Chủ nuôi</a>
       <a href="#vets">Bác sĩ</a>
       <a href="#pets">Hồ sơ thú cưng</a>
+      <a href="#visits">Lượt khám</a>
       <a href="#appointments">Lịch hẹn</a>
       <a href="#billing">Hóa đơn</a>
       <a id="shop-review-link" href="#shop-review" hidden>Duyệt shop</a>
@@ -121,11 +138,19 @@
           </div>
           <img src="/clinic-pets.jpg" alt="" width="900" height="600">
         </div>
-        <div class="quick-links">
-          <a href="#owners"><strong>Chủ nuôi <span aria-hidden="true">↗</span></strong><span>Tìm hồ sơ hoặc thêm chủ nuôi.</span></a>
-          <a href="#pets"><strong>Hồ sơ thú cưng <span aria-hidden="true">↗</span></strong><span>Tra cứu thú cưng và lịch sử khám.</span></a>
-          <a href="#billing"><strong>Hóa đơn <span aria-hidden="true">↗</span></strong><span>Lập hóa đơn và tải PDF.</span></a>
+        <div class="quick-links metrics" aria-label="Số liệu phòng khám">
+          <a href="#appointments"><strong id="metric-appointments">…</strong><span>Lịch hôm nay</span></a>
+          <a href="#pets"><strong id="metric-pets">…</strong><span>Thú cưng</span></a>
+          <a href="#billing"><strong id="metric-invoices">…</strong><span>Hóa đơn</span></a>
         </div>
+        <section class="card system-status">
+          <h2>Trạng thái hệ thống</h2>
+          <div class="split">
+            <div><strong>AWS</strong> <span id="health-aws" class="state">Đang kiểm tra</span><p>Hồ sơ thú cưng và hóa đơn</p></div>
+            <div><strong>GCP</strong> <span id="health-gcp" class="state">Đang kiểm tra</span><p>Bác sĩ, lượt khám và lịch hẹn</p></div>
+          </div>
+          <button id="refresh-overview" type="button" class="secondary">Cập nhật trạng thái</button>
+        </section>
       </section>
       <section id="owners" class="panel" hidden>
         <h1>Chủ nuôi</h1>
@@ -134,6 +159,7 @@
           <button>Tìm kiếm</button>
         </form>
         <div id="owner-list" class="records"></div>
+        <div id="owner-detail" class="card" hidden></div>
         <div class="split">
           <form id="owner-add" class="card">
             <h2>Thêm chủ nuôi</h2>
@@ -152,6 +178,19 @@
           </form>
         </div>
         <div id="pet-qr" class="card" hidden></div>
+      </section>
+      <section id="visits" class="panel" hidden>
+        <h1>Lượt khám</h1>
+        <form id="visit-add" class="card">
+          <h2>Ghi lượt khám mới</h2>
+          <div class="split">
+            <label>Thú cưng<select name="petId" required></select></label>
+            <label>Ngày khám<input name="visitDate" type="date" required></label>
+          </div>
+          <label>Nội dung khám<textarea name="description" rows="4" maxlength="1000" required></textarea></label>
+          <button>Lưu lượt khám</button>
+        </form>
+        <div id="visit-result" class="card" hidden></div>
       </section>
       <section id="vets" class="panel" hidden>
         <h1>Bác sĩ</h1>
@@ -180,11 +219,24 @@
           </fieldset>
           <button id="book-button" disabled>Đặt lịch</button>
         </form>
-        <h2>Lịch của thú cưng</h2>
+        <h2>Tất cả lịch hẹn</h2>
+        <form id="appointment-filter" class="inline">
+          <label>Ngày khám<input name="date" type="date"></label>
+          <label>Bác sĩ<select name="vetId"></select></label>
+          <label>Trạng thái<select name="status"><option value="">Tất cả</option><option value="BOOKED">Chờ xác nhận</option><option value="CONFIRMED">Đã xác nhận</option><option value="COMPLETED">Đã khám</option><option value="CANCELLED">Đã hủy</option></select></label>
+          <button>Lọc lịch</button>
+        </form>
         <div id="appointment-list" class="records"></div>
       </section>
       <section id="billing" class="panel" hidden>
         <h1>Hóa đơn</h1>
+        <form id="invoice-filter" class="inline">
+          <label>Thú cưng<select name="petId"></select></label>
+          <label>Ngày lập<input name="date" type="date"></label>
+          <button>Lọc hóa đơn</button>
+        </form>
+        <div id="invoice-list" class="records"></div>
+        <div id="invoice-result" class="card" hidden></div>
         <form id="invoice" class="card">
           <div class="split">
             <label>Thú cưng<select name="petId" required></select></label>
@@ -194,7 +246,6 @@
           <p id="invoice-total"></p>
           <button>Lập hóa đơn</button>
         </form>
-        <div id="invoice-result" class="card" hidden></div>
         <form id="invoice-find" class="inline">
           <label>Mã hóa đơn<input name="id" type="number" min="1" required></label>
           <button class="secondary">Tra cứu hóa đơn</button>

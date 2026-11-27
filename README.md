@@ -31,6 +31,8 @@ Smoke cần Python 3. Đổi API_KEY theo giá trị local và đặt BASE_URL n
 
 ## Triển khai hai cloud
 
+Khu vực shop có hồ sơ chủ nuôi và thú cưng, ghi lượt khám, quản lý lịch, hóa đơn chi tiết và bảng tổng quan. Người dùng đặt lịch và xem lịch, hóa đơn theo thú cưng thuộc tài khoản. [Các luồng demo](docs/connectivity-test.md)
+
 - [AWS EKS và RDS](docs/aws-setup.md)
 - [GCP GKE và Cloud SQL](docs/gcp-setup.md)
 - [Build và push image](docs/images.md)
