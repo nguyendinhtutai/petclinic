@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
   <link rel="icon" type="image/png" href="/petclinic-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=storefront-services">
-  <script type="module" src="/app.js?v=storefront-services"></script>
+  <link rel="stylesheet" href="/styles.css?v=editable-prices">
+  <script type="module" src="/app.js?v=editable-prices"></script>
 </head>
 <body>
   <header class="top">
@@ -325,23 +325,50 @@
         </details>
         <form id="payment-qr-form" class="card" hidden>
           <h2>Mã QR thanh toán</h2>
-          <label>Ảnh QR của phòng khám<input name="image" type="file" accept="image/png,image/jpeg" required></label>
-          <button>Cập nhật mã QR</button>
+          <p id="payment-qr-status" role="status"></p>
+          <div class="payment-qr-preview" hidden>
+            <img id="payment-qr-current" alt="Mã QR thanh toán đang dùng">
+          </div>
+          <fieldset id="payment-qr-edit" hidden>
+            <legend>Đổi ảnh QR</legend>
+            <label>Ảnh QR của phòng khám<input name="image" type="file" accept="image/png,image/jpeg"></label>
+            <label>Dán ảnh đã sao chép
+              <input id="payment-qr-paste" type="text" placeholder="Chọn ô này rồi nhấn Ctrl+V" readonly>
+            </label>
+            <figure class="payment-qr-preview" hidden>
+              <img id="payment-qr-pending" alt="Ảnh QR sẽ được lưu">
+              <figcaption>Ảnh QR sẽ được lưu</figcaption>
+            </figure>
+            <button id="save-payment-qr" disabled>Cập nhật mã QR</button>
+          </fieldset>
         </form>
-        <details class="card">
-          <summary>Thêm dịch vụ vào bảng giá</summary>
-          <form id="service-add" class="card">
-            <label>Tên dịch vụ<input name="name" maxlength="120" required></label>
-            <label>Đơn giá (VND)<input name="unitPrice" type="number" min="0" max="1000000000" step="1" required></label>
-            <button>Thêm dịch vụ</button>
-          </form>
-        </details>
+        <section class="card service-catalog">
+          <h2 id="service-catalog-title">Bảng giá dịch vụ</h2>
+          <p>Giá mới áp dụng cho hóa đơn lập sau khi lưu.</p>
+          <table class="billing-prices" aria-labelledby="service-catalog-title">
+            <thead><tr><th scope="col">Dịch vụ</th><th scope="col">Số tiền (VND)</th></tr></thead>
+            <tbody id="service-catalog"></tbody>
+          </table>
+          <details>
+            <summary>Thêm dịch vụ</summary>
+            <form id="service-add" class="card">
+              <label>Tên dịch vụ<input name="name" maxlength="120" required></label>
+              <label>Đơn giá (VND)<input name="unitPrice" type="number" min="0" max="1000000000" step="1" required></label>
+              <button>Thêm dịch vụ</button>
+            </form>
+          </details>
+        </section>
         <form id="invoice" class="card">
           <div class="split">
             <label>Thú cưng<select name="petId" required></select></label>
             <label>Lượt khám<select name="visitId" required></select></label>
           </div>
-          <fieldset><legend>Dịch vụ</legend><div id="prices" class="price-list"></div></fieldset>
+          <fieldset><legend>Dịch vụ trên hóa đơn</legend>
+            <table class="billing-prices">
+              <thead><tr><th scope="col">Dịch vụ và số lượng</th><th scope="col">Đơn giá</th></tr></thead>
+              <tbody id="prices"></tbody>
+            </table>
+          </fieldset>
           <p id="invoice-total"></p>
           <button>Lập hóa đơn</button>
         </form>

@@ -22,6 +22,9 @@ let appointmentNames = { pets: new Map(), vets: new Map() };
 let qrUrl;
 let selectionVersion = 0;
 let loadVersion = 0;
+const billingPrices = new Map();
+let pendingPaymentQr;
+let paymentQrVersion = 0;
 
 function element(tag, text, className) {
   const result = document.createElement(tag);
@@ -305,7 +308,7 @@ async function appointmentHistory() {
       element("span", (appointmentNames.pets.get(booking.petId) ?? "Thú cưng #" + booking.petId) + " · "
         + (appointmentNames.vets.get(booking.vetId) ?? "Bác sĩ #" + booking.vetId)),
       element("span", statuses[booking.status], "state")];
-    if (booking.details) entry.push(detailDisclosure("shop-appointments", [], (target) => target.append(bookingDetails(booking.details))));
+    const actions = element("div", undefined, "record-actions");
     const update = (status, label, result) => action(label, async () => {
       if (status === "CANCELLED" && !window.confirm("Hủy lịch hẹn này?")) return;
       await api("/appointments/" + booking.id, { method: "PATCH", body: { status } });
@@ -313,11 +316,13 @@ async function appointmentHistory() {
       await appointmentHistory();
       message(result);
     });
-    if (booking.status === "BOOKED") entry.push(update("CONFIRMED", "Xác nhận", "Đã xác nhận lịch hẹn."));
+    if (booking.status === "BOOKED") actions.append(update("CONFIRMED", "Xác nhận", "Đã xác nhận lịch hẹn."));
     if (booking.status === "BOOKED" || booking.status === "CONFIRMED") {
-      entry.push(update("CANCELLED", "Hủy lịch", "Đã hủy lịch hẹn."));
+      actions.append(update("CANCELLED", "Hủy lịch", "Đã hủy lịch hẹn."));
     }
-    if (booking.status === "CONFIRMED") entry.push(update("COMPLETED", "Đã khám", "Đã cập nhật lịch hẹn."));
+    if (booking.status === "CONFIRMED") actions.append(update("COMPLETED", "Đã khám", "Đã cập nhật lịch hẹn."));
+    entry.push(actions);
+    if (booking.details) entry.push(detailDisclosure("shop-appointments", [], (target) => target.append(bookingDetails(booking.details))));
     return entry;
   }, "Không có lịch hẹn phù hợp.");
 }
@@ -382,16 +387,85 @@ async function loadBilling() {
   const [pets, prices] = await Promise.all([api("/pets"), api("/prices")]);
   options(form("invoice").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode);
   options(form("invoice-filter").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode, "Tất cả");
-  renderPrices(prices);
-  $("#payment-qr-form").hidden = !session.administrator;
-  await Promise.all([visitOptions(), loadInvoices()]);
+  billingPrices.clear();
+  for (const price of prices) billingPrices.set(price.id, price);
+  $("#service-catalog").replaceChildren(...prices.map(servicePriceRow));
+  renderPrices();
+  $("#payment-qr-form").hidden = false;
+  $("#payment-qr-edit").hidden = !session.administrator;
+  await Promise.all([visitOptions(), loadInvoices(), loadPaymentQr()]);
 }
 
-function renderPrices(prices) {
+function priceInput(target) {
+  return { name: value(target, "name").trim(), unitPrice: Number(value(target, "unitPrice")) };
+}
+
+function servicePriceRow(price) {
+  const row = element("tr");
+  const nameCell = element("td");
+  const amountCell = element("td");
+  const edit = element("form");
+  edit.id = "service-price-" + price.id;
+  const name = element("input");
+  name.name = "name";
+  name.value = price.name;
+  name.maxLength = 120;
+  name.required = true;
+  name.setAttribute("aria-label", "Tên dịch vụ " + price.name);
+  const amount = element("input");
+  amount.name = "unitPrice";
+  amount.type = "number";
+  amount.min = "0";
+  amount.max = "1000000000";
+  amount.step = "1";
+  amount.value = price.unitPrice;
+  amount.required = true;
+  amount.setAttribute("form", edit.id);
+  amount.setAttribute("aria-label", "Số tiền của " + price.name);
+  const save = element("button", "Lưu", "secondary");
+  save.type = "submit";
+  save.setAttribute("form", edit.id);
+  save.setAttribute("aria-label", "Lưu dịch vụ " + price.name);
+  const status = element("p", "", "service-edit-status");
+  status.setAttribute("role", "status");
+  edit.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const input = priceInput(edit);
+    save.disabled = true;
+    name.readOnly = amount.readOnly = true;
+    status.textContent = "";
+    try {
+      const updated = await api("/prices/" + price.id, { method: "PUT", body: input });
+      billingPrices.set(updated.id, updated);
+      renderPrices();
+      name.value = updated.name;
+      amount.value = updated.unitPrice;
+      name.setAttribute("aria-label", "Tên dịch vụ " + updated.name);
+      amount.setAttribute("aria-label", "Số tiền của " + updated.name);
+      save.setAttribute("aria-label", "Lưu dịch vụ " + updated.name);
+      status.textContent = "Đã lưu";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = false;
+      name.readOnly = amount.readOnly = false;
+    }
+  });
+  edit.append(name);
+  nameCell.append(edit);
+  amountCell.append(amount, save, status);
+  row.append(nameCell, amountCell);
+  return row;
+}
+
+function renderPrices() {
   const target = $("#prices");
   const quantities = new Map([...target.querySelectorAll("input")].map((input) => [input.dataset.priceId, input.value]));
   target.replaceChildren();
-  for (const price of prices) {
+  for (const price of billingPrices.values()) {
+    const row = element("tr");
+    const service = element("td");
     const label = element("label", undefined, "price-row");
     const input = element("input");
     input.type = "number";
@@ -401,10 +475,49 @@ function renderPrices(prices) {
     input.dataset.priceId = price.id;
     input.dataset.unitPrice = price.unitPrice;
     input.addEventListener("input", showTotal);
-    label.append(element("span", price.name + " · " + currency.format(price.unitPrice)), input);
-    target.append(label);
+    input.setAttribute("aria-label", "Số lượng " + price.name);
+    label.append(element("span", price.name), input);
+    service.append(label);
+    row.append(service, element("td", currency.format(price.unitPrice)));
+    target.append(row);
   }
   showTotal();
+}
+
+function showQrPreview(img, blob) {
+  img.parentElement.hidden = !blob;
+  if (!blob) {
+    img.removeAttribute("src");
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const release = () => URL.revokeObjectURL(url);
+  img.addEventListener("load", release, { once: true });
+  img.addEventListener("error", release, { once: true });
+  img.src = url;
+}
+
+async function loadPaymentQr() {
+  const version = ++paymentQrVersion;
+  const status = $("#payment-qr-status");
+  try {
+    const blob = await api("/shop/payment-qr", { binary: true });
+    if (version !== paymentQrVersion) return;
+    showQrPreview($("#payment-qr-current"), blob);
+    status.textContent = "Mã QR đang dùng trên hóa đơn chưa thanh toán.";
+  } catch (error) {
+    if (version !== paymentQrVersion) return;
+    showQrPreview($("#payment-qr-current"));
+    status.textContent = error.status === 404 ? "Phòng khám chưa có mã QR thanh toán." : "Chưa tải được mã QR đang dùng.";
+  }
+}
+
+function selectPaymentQr(file) {
+  const valid = file && ["image/png", "image/jpeg"].includes(file.type) && file.size <= 512 * 1024;
+  pendingPaymentQr = valid ? file : undefined;
+  showQrPreview($("#payment-qr-pending"), pendingPaymentQr);
+  $("#save-payment-qr").disabled = !pendingPaymentQr;
+  if (file && !valid) throw new Error("Chọn ảnh QR PNG hoặc JPEG tối đa 512 KB.");
 }
 
 async function loadInvoices() {
@@ -422,13 +535,13 @@ function paymentState(invoice) {
 
 function invoiceSummary(invoice) {
   return [element("strong", "#" + invoice.id + " · " + invoice.petName),
-    element("span", dateTime.format(new Date(invoice.createdAt))), element("span", currency.format(invoice.total)),
+    element("span", dateTime.format(new Date(invoice.createdAt))), element("span", currency.format(invoice.total), "amount"),
     paymentState(invoice)];
 }
 
 function invoiceLines(items) {
   const wrapper = element("div", undefined, "table-scroll");
-  const table = element("table");
+  const table = element("table", undefined, "invoice-lines");
   const headings = table.createTHead().insertRow();
   for (const title of ["Dịch vụ", "Số lượng", "Đơn giá", "Thành tiền"]) {
     const cell = element("th", title);
@@ -450,6 +563,7 @@ function invoiceDisclosure(invoice, customerPath) {
   const path = (customerPath ?? "") + "/invoices/" + invoice.id;
   const disclosure = detailDisclosure(customerPath ? "customer-invoices" : "shop-invoices", invoiceSummary(invoice),
     async (target) => showInvoice(await api(path), target, Boolean(customerPath)));
+  $("summary", disclosure).classList.add("invoice-summary");
   disclosure.dataset.invoiceId = invoice.id;
   return disclosure;
 }
@@ -616,9 +730,9 @@ async function customerHistory() {
   records($("#customer-calendar"), appointments, (item) => {
     const row = [element("strong", dateTime.format(new Date(item.startTime))),
       element("span", statuses[item.status] ?? item.status, "state")];
-    if (item.details) row.push(detailDisclosure("customer-appointments", [], (target) => target.append(bookingDetails(item.details))));
+    const actions = element("div", undefined, "record-actions");
     if (item.status === "BOOKED" || item.status === "CONFIRMED") {
-      row.push(action("Hủy lịch", async () => {
+      actions.append(action("Hủy lịch", async () => {
         if (!window.confirm("Hủy lịch khám của " + pet.name + "?")) return;
         await api(path + "/" + item.id, { method: "PATCH" });
         if (pet === customerPet) {
@@ -630,6 +744,8 @@ async function customerHistory() {
         message("Đã hủy lịch khám.");
       }));
     }
+    row.push(actions);
+    if (item.details) row.push(detailDisclosure("customer-appointments", [], (target) => target.append(bookingDetails(item.details))));
     return row;
   }, "Thú cưng chưa có lịch khám.");
 }
@@ -863,22 +979,42 @@ onSubmit("visit-add", async (target) => {
 onSubmit("appointment-filter", appointmentHistory);
 onSubmit("invoice-filter", loadInvoices);
 onSubmit("service-add", async (target) => {
-  await api("/prices", { method: "POST", body: { name: value(target, "name").trim(), unitPrice: Number(value(target, "unitPrice")) } });
+  const added = await api("/prices", { method: "POST", body: priceInput(target) });
   target.reset();
-  renderPrices(await api("/prices"));
+  billingPrices.set(added.id, added);
+  $("#service-catalog").append(servicePriceRow(added));
+  renderPrices();
   message("Đã thêm dịch vụ vào bảng giá.");
 });
-onSubmit("payment-qr-form", async (target) => {
-  const file = target.elements.image.files[0];
-  if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 512 * 1024) {
-    throw new Error("Chọn ảnh QR PNG hoặc JPEG tối đa 512 KB.");
-  }
+const paymentQrForm = form("payment-qr-form");
+paymentQrForm.elements.image.addEventListener("change", () => run(() => selectPaymentQr(paymentQrForm.elements.image.files[0])));
+$("#payment-qr-paste").addEventListener("paste", (event) => {
+  event.preventDefault();
+  const image = [...event.clipboardData.files].find((file) => file.type.startsWith("image/"));
+  paymentQrForm.elements.image.value = "";
+  run(() => {
+    selectPaymentQr(image);
+    if (!image) throw new Error("Hãy sao chép ảnh QR rồi dán vào ô này.");
+  });
+});
+paymentQrForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const edit = $("#payment-qr-edit");
+  if (edit.hidden || edit.disabled || !pendingPaymentQr) return;
   if (!window.confirm("Dùng ảnh này làm mã QR chuyển khoản của phòng khám?")) return;
-  await api("/shop/payment-qr", { method: "PUT", body: file });
-  target.reset();
-  await loadInvoices();
-  $("#invoice-result").hidden = true;
-  message("Đã lưu mã QR thanh toán.");
+  run(async () => {
+    edit.disabled = true;
+    try {
+      await api("/shop/payment-qr", { method: "PUT", body: pendingPaymentQr });
+      paymentQrForm.reset();
+      selectPaymentQr();
+      await Promise.all([loadInvoices(), loadPaymentQr()]);
+      $("#invoice-result").hidden = true;
+      message("Đã lưu mã QR thanh toán.");
+    } finally {
+      edit.disabled = false;
+    }
+  });
 });
 $("#refresh-overview").addEventListener("click", () => run(loadOverview, $("#refresh-overview")));
 $("#load-slots").addEventListener("click", () => run(slots, $("#load-slots")));
