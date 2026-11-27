@@ -1,15 +1,18 @@
 :root {
   color-scheme: light;
-  --ink: #142c28;
-  --muted: #4e645e;
-  --green: #145e50;
-  --mint: #ddf2e8;
-  --line: #d8e4df;
+  --ink: #12372e;
+  --muted: #4d6258;
+  --green: #18563f;
+  --mint: #e5f0e8;
+  --line: #d8e4d9;
+  --cream: #faf7eb;
+  --blue: #dff1f2;
+  --hero: #ffd45a;
   --paper: #fff;
   --shadow: 0 16px 44px rgba(25, 70, 56, .075);
   font: 16px/1.55 "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
-  background: #f3f7f5;
+  background: var(--cream);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -25,14 +28,15 @@ h2 { font-size: 1.2rem; margin-bottom: .65rem; }
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
   gap: .8rem 1.5rem; min-height: 76px;
   padding: .7rem max(1.35rem, calc((100vw - 1416px) / 2));
-  background: var(--paper); border-bottom: 1px solid var(--line);
+  background: var(--cream); border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 780; font-size: 1.24rem; line-height: 1.12; text-decoration: none; display: flex; align-items: center; gap: .7rem; color: var(--ink); }
-.brand small { display: block; color: var(--muted); font-size: .77rem; font-weight: 550; margin-top: .18rem; }
-.mark { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 14px; background: var(--green); color: white; font-size: .8rem; letter-spacing: .06em; }
+.brand { font-weight: 800; font-size: clamp(1.38rem, 3vw, 2rem); line-height: 1.02; text-decoration: none; display: flex; align-items: center; gap: .6rem; color: var(--ink); }
+.brand-wordmark { letter-spacing: -.045em; }
+.brand small { display: block; color: var(--green); font-size: clamp(.72rem, 1.3vw, .92rem); font-weight: 600; letter-spacing: 0; margin-top: .24rem; }
+.brand-mark { display: block; width: clamp(48px, 7vw, 64px); height: auto; flex: none; }
 .access, .inline { display: flex; align-items: end; gap: .7rem; flex-wrap: wrap; }
 .access { align-items: center; }
-#staff-name { background: var(--mint); color: var(--green); border-radius: 999px; padding: .42rem .8rem; font-size: .9rem; font-weight: 700; }
+#staff-name { max-width: min(15rem, 36vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--mint); color: var(--green); border-radius: 999px; padding: .42rem .8rem; font-size: .9rem; font-weight: 700; }
 .site-nav { display: flex; flex-flow: row wrap; align-items: center; padding: 0; border: 0; gap: .45rem; }
 .site-nav a { padding: .45rem .65rem; }
 .storefront { --orange: #a7440e; --peach: #f7e9d9; padding: 0; background: #fffdf9; }
@@ -62,9 +66,10 @@ h2 { font-size: 1.2rem; margin-bottom: .65rem; }
 }
 .login-screen::backdrop { background: #172e28a6; }
 .login-form { display: grid; gap: .85rem; padding: clamp(1.15rem, 5vw, 2rem); }
-.login-heading { display: flex; align-items: start; justify-content: space-between; gap: .65rem; }
+.login-heading { display: flex; align-items: center; gap: .65rem; }
+.login-heading .brand-mark { width: clamp(36px, 9vw, 48px); }
 .login-heading h2 { font-size: clamp(1.4rem, 4vw, 1.85rem); line-height: 1.2; margin: .25rem 0 0; }
-#close-login { padding: .18rem .65rem; font-size: 1.18rem; }
+#close-login { margin-left: auto; padding: .18rem .65rem; font-size: 1.18rem; }
 #login-hint { margin: 0; color: var(--muted); }
 #login-submit { width: 100%; margin-top: .35rem; }
 #registration-fields { display: grid; gap: .72rem; }
@@ -72,6 +77,14 @@ h2 { font-size: 1.2rem; margin-bottom: .65rem; }
 .login-screen .warning { margin: 0; }
 .customer-screen { max-width: 1020px; margin: 0 auto; }
 .customer-heading p { color: var(--muted); }
+.customer-heading {
+  padding: clamp(1.15rem, 4vw, 2rem);
+  background: linear-gradient(120deg, #fff2cc, var(--cream));
+  border: 1px solid #e9dcb3;
+  border-radius: 23px;
+  margin-bottom: 1.25rem;
+}
+.customer-heading p:last-child { margin-bottom: 0; }
 .customer-pets { display: grid; gap: .65rem; }
 .booking-hint { margin: 0; color: var(--muted); }
 .booking-details { display: grid; grid-template-columns: minmax(0, auto) 1fr; gap: .25rem .75rem; flex: 1 0 100%; margin: .25rem 0; }
@@ -85,7 +98,7 @@ nav a[aria-current] { border-color: #bbdfce; font-weight: 750; }
 main { min-width: 0; padding: clamp(1rem, 4vw, 3.5rem); }
 .intro {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
-  overflow: hidden; align-items: stretch; background: #deeee6; border: 1px solid #c6dfd2;
+  overflow: hidden; align-items: stretch; background: #fff2cc; border: 1px solid #e9dcb3;
   border-radius: 23px; margin-bottom: 1.3rem;
 }
 .intro > div { align-self: center; padding: clamp(1.4rem, 4vw, 3rem); }
@@ -146,25 +159,20 @@ legend { padding: 0 .35rem; font-weight: 650; }
   .split, .quick-links { grid-template-columns: 1fr; gap: .65rem; }
 }
 
-body:has(#storefront:not([hidden])) > .top {
-  background: #ffd45a;
-  border: 0;
-  padding-block: 1rem;
-}
 .site-nav {
-  background: #d6f5fb;
+  background: var(--blue);
   border-radius: 999px;
   padding: .32rem .45rem;
 }
 .site-nav button, .site-nav a { border-radius: 999px; }
-.storefront { background: #fff9e8; }
+.storefront { background: var(--cream); }
 .store-hero {
   min-height: clamp(420px, 40vw, 625px);
   background:
     radial-gradient(circle at 12% 30%, #ffe485 0 1rem, transparent 1.1rem),
     radial-gradient(circle at 16% 80%, #ffe485 0 .6rem, transparent .7rem),
     radial-gradient(circle at 47% 15%, #ffe485 0 .7rem, transparent .8rem),
-    #ffd45a;
+    var(--hero);
   border-radius: 0 0 50% 10% / 0 0 9% 5%;
 }
 .store-hero::before { content: none; }
@@ -179,9 +187,9 @@ body:has(#storefront:not([hidden])) > .top {
 }
 .store-hero-inner { position: relative; }
 .store-copy { max-width: min(42vw, 545px); }
-.store-copy em { color: #9b2d20; }
+.store-copy em { color: var(--green); }
 .store-actions button { border-radius: 999px; }
-.store-actions button:first-child { background: #9b2d20; border-color: #9b2d20; }
+.store-actions button:first-child { background: var(--green); border-color: var(--green); }
 .store-services { text-align: center; }
 .service-grid article { background: transparent; border: 0; }
 .service-symbol {

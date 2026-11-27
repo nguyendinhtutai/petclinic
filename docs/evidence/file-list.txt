@@ -1,4 +1,4 @@
-File mới (161)
+File mới (162)
 .gitattributes
 .github/pull_request_template.md
 docs/api-contract.md
@@ -116,6 +116,7 @@ services/gateway/src/main/resources/static/app.js
 services/gateway/src/main/resources/static/clinic-pets.jpg
 services/gateway/src/main/resources/static/index.html
 services/gateway/src/main/resources/static/pet.html
+services/gateway/src/main/resources/static/petclinic-logo.png
 services/gateway/src/main/resources/static/public.js
 services/gateway/src/main/resources/static/styles.css
 services/gateway/src/test/java/vn/petclinic/gateway/GatewayTest.java
