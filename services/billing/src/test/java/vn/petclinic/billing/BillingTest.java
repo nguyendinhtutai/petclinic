@@ -53,6 +53,30 @@ class BillingTest {
     }
 
     @Test
+    void updatesExistingServiceNameAndPrice() throws Exception {
+        var price = new ServicePrice();
+        price.id = 4L;
+        price.name = "Siêu âm";
+        price.unitPrice = 300000;
+        when(prices.findById(4L)).thenReturn(Optional.of(price));
+
+        mvc.perform(put("/api/prices/4").contentType("application/json")
+                        .content("""
+                            {"name":" Siêu âm tổng quát ","unitPrice":325000}
+                            """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(4))
+                .andExpect(jsonPath("$.name").value("Siêu âm tổng quát"))
+                .andExpect(jsonPath("$.unitPrice").value(325000));
+        assertThat(price.unitPrice).isEqualTo(325000);
+        mvc.perform(put("/api/prices/4").contentType("application/json")
+                        .content("""
+                            {"name":"Siêu âm","unitPrice":-1}
+                            """))
+                .andExpect(status().isBadRequest());
+        assertThat(price.unitPrice).isEqualTo(325000);
+    }
+
+    @Test
     void listsLegacyAndNewInvoicesForTheSelectedPetOnClinicDate() throws Exception {
         var old = invoice(11, 21, null);
         var current = invoice(12, 22, 2L);

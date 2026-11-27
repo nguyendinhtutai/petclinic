@@ -108,6 +108,15 @@ class BillingController {
     }
 
     @Transactional
+    @PutMapping("/prices/{id}")
+    PriceView updatePrice(@PathVariable @Positive long id, @Valid @RequestBody PriceInput input) {
+        var price = prices.findById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy dịch vụ trong bảng giá."));
+        price.name = input.name().strip();
+        price.unitPrice = input.unitPrice();
+        return new PriceView(price.id, price.name, price.unitPrice);
+    }
+
+    @Transactional
     @PatchMapping("/invoices/{id}/payment")
     InvoiceView updatePayment(@PathVariable @Positive long id, @Valid @RequestBody Payment input) {
         var invoice = invoices.findById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy hóa đơn."));
