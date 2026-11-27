@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
   <link rel="stylesheet" href="/styles.css?v=clinic-workflows">
-  <script type="module" src="/app.js?v=clinic-workflows"></script>
+  <script type="module" src="/app.js?v=customer-pet-booking"></script>
 </head>
 <body>
   <header class="top">
@@ -83,6 +83,17 @@
       <p>Đặt lịch và xem lịch hẹn, hóa đơn theo từng thú cưng.</p>
     </div>
     <p id="customer-notice" role="status" aria-live="polite" hidden></p>
+    <details id="customer-add-pet" class="card">
+      <summary>Thêm thú cưng</summary>
+      <form id="customer-pet-add" class="card">
+        <label>Tên thú cưng<input name="name" maxlength="120" required></label>
+        <div class="split">
+          <label>Ngày sinh<input name="birthDate" type="date" required></label>
+          <label>Loài<select name="typeId" required></select></label>
+        </div>
+        <button id="customer-save-pet" disabled>Lưu thú cưng</button>
+      </form>
+    </details>
     <div id="customer-pets" class="customer-pets"></div>
     <section id="customer-appointments" class="card" hidden>
       <h2 id="customer-calendar-title">Lịch khám</h2>

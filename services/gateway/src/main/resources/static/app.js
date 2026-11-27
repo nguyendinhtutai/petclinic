@@ -449,13 +449,24 @@ async function loadOverview() {
   ]);
 }
 
-async function loadCustomerPets() {
+async function loadCustomerPetTypes() {
+  const target = form("customer-pet-add");
+  target.elements.birthDate.max = today();
+  const types = await api("/customer/pet-types");
+  options(target.elements.typeId, types, (type) => type.name);
+  $("#customer-save-pet").disabled = types.length === 0;
+}
+
+async function loadCustomerPets(preferredCode) {
   const pets = await api("/customer/pets");
   records($("#customer-pets"), pets, (pet) => [
     element("strong", pet.name),
     element("span", pet.petCode + " · Ngày sinh " + pet.birthDate),
-    action("Lịch khám và hóa đơn", () => showCustomerPet(pet))
-  ], "Tài khoản chưa có thú cưng. Bạn có thể liên hệ phòng khám để thêm hồ sơ.");
+    action("Đặt lịch và xem hồ sơ", () => showCustomerPet(pet))
+  ], "Bạn chưa có thú cưng. Thêm hồ sơ để đặt lịch khám.");
+  $("#customer-add-pet").open = pets.length === 0;
+  const selected = pets.find((pet) => pet.petCode === preferredCode) ?? pets[0];
+  if (selected) await showCustomerPet(selected);
 }
 
 function customerPath() {
@@ -471,12 +482,27 @@ function resetCustomerSlots() {
 
 async function customerHistory() {
   const pet = customerPet;
-  const appointments = await api(customerPath() + "/appointments");
+  const path = customerPath() + "/appointments";
+  const appointments = await api(path);
   if (pet !== customerPet) return;
-  records($("#customer-calendar"), appointments, (item) => [
-    element("strong", dateTime.format(new Date(item.startTime))),
-    element("span", statuses[item.status] ?? item.status, "state")
-  ], "Thú cưng chưa có lịch khám.");
+  records($("#customer-calendar"), appointments, (item) => {
+    const row = [element("strong", dateTime.format(new Date(item.startTime))),
+      element("span", statuses[item.status] ?? item.status, "state")];
+    if (item.status === "BOOKED" || item.status === "CONFIRMED") {
+      row.push(action("Hủy lịch", async () => {
+        if (!window.confirm("Hủy lịch khám của " + pet.name + "?")) return;
+        await api(path + "/" + item.id, { method: "PATCH" });
+        if (pet === customerPet) {
+          resetCustomerSlots();
+          await customerHistory().catch((error) => {
+            if (pet === customerPet) $("#customer-calendar").textContent = error.message;
+          });
+        }
+        message("Đã hủy lịch khám.");
+      }));
+    }
+    return row;
+  }, "Thú cưng chưa có lịch khám.");
 }
 
 async function showCustomerPet(pet) {
@@ -565,7 +591,7 @@ async function enterDashboard(identity) {
   $(".brand").href = dashboard.hidden ? "#" : "#home";
   form("logout-form").hidden = false;
   $("#staff-name").textContent = identity.username;
-  if (!customerScreen.hidden) await run(loadCustomerPets);
+  if (!customerScreen.hidden) await run(() => Promise.all([loadCustomerPetTypes(), loadCustomerPets()]));
   if (!dashboard.hidden) await navigate();
 }
 
@@ -714,6 +740,18 @@ onSubmit("booking", async (target) => {
   }
 });
 $("#customer-load-slots").addEventListener("click", () => run(customerSlots, $("#customer-load-slots")));
+onSubmit("customer-pet-add", async (target) => {
+  const body = { name: value(target, "name").trim(), birthDate: value(target, "birthDate"), typeId: Number(value(target, "typeId")) };
+  const added = await api("/customer/pets", { method: "POST", body });
+  target.reset();
+  $("#customer-add-pet").open = false;
+  await loadCustomerPets(added.petCode).catch(() => {
+    message("Đã lưu thú cưng. Tải lại trang nếu chưa thấy hồ sơ mới.");
+  });
+  if (customerPet?.petCode === added.petCode) {
+    message("Đã thêm " + added.name + ". Bạn có thể đặt lịch khám ngay.");
+  }
+});
 form("customer-booking").addEventListener("change", (event) => {
   if (event.target.name !== "startTime") resetCustomerSlots();
 });
