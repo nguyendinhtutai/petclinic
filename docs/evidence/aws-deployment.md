@@ -79,3 +79,9 @@ Customers và gateway từ commit `5b41fbc317c6` đã rollout trên EKS. Flyway 
 - Gateway và customers đạt 11/11 bài kiểm thử Maven. Smoke Docker Compose đạt 7/7.
 - Chrome local xác nhận đăng ký người dùng, chặn tên trùng, giới hạn hồ sơ theo tài khoản, đăng ký shop, duyệt từ tài khoản quản trị và đăng nhập lại để nhận quyền. Trang chủ và biểu mẫu dùng được trên điện thoại.
 - CloudFront trả trang chủ, ảnh và hai lối đăng nhập. Gateway từ chối đăng ký thiếu thông tin, từ chối đăng nhập sai và chặn truy cập hồ sơ riêng khi chưa đăng nhập. Hồ sơ QR vẫn đọc được lịch sử khám từ GCP. Kiểm thử online dùng yêu cầu không tạo dữ liệu.
+
+## Luồng quản lý mở rộng ngày 27/11/2026
+
+Gateway và Billing từ commit `d5e7f80f2f07` đã rollout trên EKS. Flyway xác nhận Billing áp dụng migration V3 để ghi ID thú cưng cho hóa đơn mới. GKE đã cập nhật Appointments cùng đợt.
+
+CloudFront trả trang chủ mới và API hồ sơ QR. API trả lịch sử khám từ GCP, đồng thời loại thông tin chủ nuôi. Luồng có xác thực, thay đổi dữ liệu và tình huống GCP gián đoạn được kiểm thử trên Docker Compose. [Kết quả local](local-verification.md)
