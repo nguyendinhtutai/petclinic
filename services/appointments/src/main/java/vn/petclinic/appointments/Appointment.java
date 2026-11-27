@@ -15,6 +15,11 @@ public class Appointment {
     Long vetId;
     OffsetDateTime startTime;
     OffsetDateTime endTime;
+    String ownerName;
+    String contactPhone;
+    String petBreed;
+    String specialty;
+    String petCondition;
     @Enumerated(EnumType.STRING)
     Status status;
 }

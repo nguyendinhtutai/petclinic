@@ -67,6 +67,28 @@ class AppointmentTest {
     }
 
     @Test
+    void storesContactAndServiceAndRequiresSurgicalSpecialty() throws Exception {
+        org.mockito.Mockito.when(upstream.get("http://vets", "/api/vets/1", JsonNode.class))
+                .thenReturn(json.readTree("{\"specialties\":[\"Nội khoa\"]}"));
+        org.mockito.Mockito.when(upstream.get("http://vets", "/api/vets/2", JsonNode.class))
+                .thenReturn(json.readTree("{\"specialties\":[\"Ngoại khoa\"]}"));
+        var data = json.readTree("""
+                {"petId":3,"vetId":1,"startTime":"2031-02-04T13:00:00+07:00","details":{
+                "ownerName":"Khách thử","contactPhone":"0900000042","petBreed":"Mèo ta",
+                "specialty":"Phẫu thuật","petCondition":"Cần tư vấn trước phẫu thuật"}}
+                """);
+        mvc.perform(post("/api/appointments").header("X-API-Key", "CHANGE_ME")
+                .contentType("application/json").content(data.toString())).andExpect(status().isBadRequest());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) data).put("vetId", 2);
+        mvc.perform(post("/api/appointments").header("X-API-Key", "CHANGE_ME")
+                .contentType("application/json").content(data.toString())).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.details.specialty").value("Phẫu thuật"));
+        mvc.perform(get("/api/appointments").header("X-API-Key", "CHANGE_ME").param("date", "2031-02-04"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].details.contactPhone").value("0900000042"))
+                .andExpect(jsonPath("$[0].details.petCondition").value("Cần tư vấn trước phẫu thuật"));
+    }
+
+    @Test
     void onlyOneConcurrentBookingWins() throws Exception {
         var executor = Executors.newFixedThreadPool(2);
         try {
