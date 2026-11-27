@@ -89,3 +89,11 @@ CloudFront trả trang chủ mới và API hồ sơ QR. API trả lịch sử kh
 Gateway từ commit `57a794144a59` đã rollout phần tự thêm thú cưng, đặt và hủy lịch. Chrome trên Docker Compose xác nhận tài khoản mới tự thêm thú cưng, đặt lịch, hủy lịch đã được shop xác nhận và bị chặn khi hủy lịch của thú cưng khác. Test Gateway đạt 9/9, smoke Compose đạt 7/7. CloudFront phục vụ giao diện mới, yêu cầu đăng nhập cho thao tác ghi và vẫn mở được hồ sơ QR.
 
 Gateway từ commit `ec7926522ec5` đã rollout form đặt lịch mở rộng. CloudFront phục vụ form và hotline `0376946462`. Hồ sơ QR mẫu tiếp tục đọc được lịch sử khám từ GCP. Chrome trên Docker Compose kiểm thử cả ba dịch vụ, điền sẵn thông tin liên hệ, đặt và hủy lịch, và hiển thị thông tin đã lưu trong khu vực shop. Appointments và Gateway đạt 12/12 test Maven. Smoke Compose đạt 7/7.
+
+## Nhận diện PetClinic
+
+Gateway từ commit `56e79af9fb36` đã rollout trên EKS. CloudFront trả logo trùng với tệp trong bản release, cả trang chủ lẫn trang QR đều dùng tệp này. Chrome trên Docker Compose xác nhận logo và giao diện ở trang chủ, hộp đăng nhập, tài khoản người dùng, shop và trang QR tại 390 px và 1440 px.
+
+Logo nền trong suốt được tách từ ảnh mẫu bằng công cụ ImageGen tích hợp. [Tệp logo](../../services/gateway/src/main/resources/static/petclinic-logo.png)
+
+> Edit target: the PetClinic veterinary logo in the user's latest attached image. Extract only the illustrated emblem on the left of the image, keeping its familiar proportions and elements: the dark forest green dog in profile, ivory and golden yellow cat, veterinary cross, small yellow heart, and integrated PC lettering. Remove the large PetClinic wordmark and Vietnamese subtitle to the right, the entire rectangular cream backdrop and dark screenshot border. Preserve the ivory design details inside the emblem. Center the isolated mark on a tightly framed square transparent canvas with a small, balanced margin. Clean flat color, crisp edges suitable for a website header and favicon. No added text, shadows or extra shapes.
