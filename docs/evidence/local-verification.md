@@ -26,3 +26,9 @@ Chrome headless ở 360–390 px kiểm tra tạo chủ nuôi và thú cưng, xe
 | Tạo hóa đơn | 12 | 131,32 ms |
 
 Mỗi kịch bản chạy 3 VU, đạt 100% check và 0% HTTP thất bại. Kubeconform xác thực 20 tài nguyên chuẩn. Ba BackendConfig của GKE cần xác minh trên cluster có CRD tương ứng. Kiểm tra Ingress, registry và kết nối AWS–GCP cần tài nguyên cloud và DNS thực tế.
+
+## Luồng quản lý mở rộng ngày 27/11/2026
+
+- Maven đạt 15/15 bài kiểm thử cho Appointments, Billing và Gateway. Appointments chạy migration và truy vấn trên PostgreSQL 16. Billing kiểm tra cùng bộ lọc cho hóa đơn cũ và mới.
+- Smoke Compose đạt 7/7. Chrome kiểm tra trang chủ desktop và mobile, hồ sơ và QR, sửa/xóa một chủ nuôi mẫu, tạo lượt khám và hóa đơn, lọc lịch và hóa đơn, tải PDF, khách tự đặt lịch và xem hóa đơn của mình.
+- Hai yêu cầu đặt trùng trả HTTP 409 với thông báo riêng cho bác sĩ và thú cưng. Tắt Visits trong Compose làm trạng thái GCP báo gián đoạn, hồ sơ AWS và QR vẫn hoạt động. Visits đã được khởi động lại sau kiểm thử.

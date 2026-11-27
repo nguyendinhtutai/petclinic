@@ -36,3 +36,5 @@ Ba service dùng `ClusterIP`. Luồng tạo lượt khám và đặt lịch cầ
 ## HTTPS bằng hostname mặc định
 
 Deployment `petclinic-api-bridge` đã rollout trên GKE. Cloud Run `petclinic-api-edge` dùng Direct VPC egress để truy cập load balancer nội bộ của bridge. URL HTTPS `https://petclinic-api-edge-uo6houcirq-as.a.run.app` trả trạng thái `UP` cho health check. Ba tuyến bác sĩ, lượt khám và khung giờ đặt lịch đều trả HTTP 401 khi thiếu khóa API. Yêu cầu `GET /api/vets` với khóa hợp lệ đọc được danh sách bác sĩ mẫu từ Cloud SQL qua Cloud Run.
+
+Ngày 27/11/2026, Deployment `appointments` đã rollout image từ commit `4455c04f5fd6`. Flyway xác nhận migration V2 trên Cloud SQL. Phiên bản này thêm lọc theo ngày, bác sĩ, trạng thái và chuyển lịch sang `CONFIRMED`. Hai ràng buộc chặn trùng lịch trong PostgreSQL vẫn áp dụng với lịch đã xác nhận.
