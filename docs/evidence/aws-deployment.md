@@ -85,3 +85,5 @@ Customers và gateway từ commit `5b41fbc317c6` đã rollout trên EKS. Flyway 
 Gateway và Billing từ commit `d5e7f80f2f07` đã rollout trên EKS. Flyway xác nhận Billing áp dụng migration V3 để ghi ID thú cưng cho hóa đơn mới. GKE đã cập nhật Appointments cùng đợt.
 
 CloudFront trả trang chủ mới và API hồ sơ QR. API trả lịch sử khám từ GCP, đồng thời loại thông tin chủ nuôi. Luồng có xác thực, thay đổi dữ liệu và tình huống GCP gián đoạn được kiểm thử trên Docker Compose. [Kết quả local](local-verification.md)
+
+Gateway từ commit `57a794144a59` đã rollout phần tự thêm thú cưng, đặt và hủy lịch. Chrome trên Docker Compose xác nhận tài khoản mới tự thêm thú cưng, đặt lịch, hủy lịch đã được shop xác nhận và bị chặn khi hủy lịch của thú cưng khác. Test Gateway đạt 9/9, smoke Compose đạt 7/7. CloudFront phục vụ giao diện mới, yêu cầu đăng nhập cho thao tác ghi và vẫn mở được hồ sơ QR.
