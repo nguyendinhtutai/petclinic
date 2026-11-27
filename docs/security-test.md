@@ -11,7 +11,7 @@ Chạy trên môi trường demo được cấp quyền. Smoke kiểm tra khóa,
 | Tài khoản người dùng gọi API quản lý hoặc shop chưa được duyệt gọi API quản lý | 403 FORBIDDEN |
 | Người dùng tra lịch bằng mã thú cưng của hồ sơ khác | 404 NOT_FOUND |
 | Tài khoản shop do người dùng tạo | Chờ quản trị duyệt. Đăng nhập lại để nhận quyền sau khi được duyệt |
-| GET /api/public/pets/PET-000001 không có khóa | 200. Payload loại thông tin chủ nuôi và ID nội bộ |
+| GET /api/public/pets/PET-000001 không có khóa | 200. Payload hiển thị tên gọi của chủ nuôi. Kiểm tra họ tên đầy đủ, số điện thoại, địa chỉ, `pet.id` và `ownerId` đều vắng mặt |
 | GET /actuator/health không có khóa | 200 khi service healthy |
 | Secret mẫu | Chỉ chứa CHANGE_ME. Áp dụng Secret riêng trên từng cluster |
 | TLS giữa hai cloud | Chứng chỉ công khai hợp lệ cho hostname đích |

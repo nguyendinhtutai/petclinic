@@ -21,7 +21,7 @@ Mọi đường dẫn dưới /api yêu cầu X-API-Key, ngoại trừ gateway /
 ## 3. Customers
 
 - GET /api/owners?q=... tìm tên hoặc số điện thoại. GET /api/owners/{id} đọc một chủ. POST /api/owners, PUT /api/owners/{id}, DELETE /api/owners/{id}. JSON chủ nuôi có id, name, phone, address. Chủ còn thú cưng không thể xóa.
-- GET /api/pets?ownerId=... lọc tùy chọn. POST /api/pets, PUT và DELETE /api/pets/{id}. JSON thú cưng có id, petCode, name, birthDate, typeId, ownerId. Request ghi bỏ id và petCode. Mã do hệ thống cấp và giữ nguyên.
+- GET /api/pets?ownerId=... lọc tùy chọn. POST /api/pets, PUT và DELETE /api/pets/{id}. JSON thú cưng có id, petCode, name, birthDate, typeId, ownerId và breed. Request ghi bỏ id và petCode. Breed có thể để trống. Mã do hệ thống cấp và giữ nguyên.
 - GET /api/pets/id/{id}, GET /api/pets/code/{code}, GET /api/pets/{code}/qr (image/png).
 - GET /api/pets/types trả danh sách {id, name}.
 
@@ -48,4 +48,6 @@ GET /api/visits?petId=..., GET /api/visits/{id}, POST /api/visits. JSON {id, pet
 
 ## 8. Chi tiết thú cưng
 
-GET /api/pet-details/{petCode} trả {pet, owner, visits, visitsAvailable}. GET /api/public/pets/{petCode} trả {pet, visits, visitsAvailable} với pet chỉ gồm petCode, name, birthDate, typeId. Nếu visits lỗi, cả hai trả 200 với visits=[] và visitsAvailable=false. /pet/{petCode} chuyển đến /pet.html?code={petCode}.
+GET /api/pet-details/{petCode} trả {pet, owner, visits, visitsAvailable}. GET /api/public/pets/{petCode} trả {pet, ownerName, species, visits, visitsAvailable}. Pet công khai gồm petCode, name, birthDate, typeId và breed. OwnerName là tên gọi của chủ nuôi. Nếu visits lỗi, cả hai trả 200 với visits=[] và visitsAvailable=false. /pet/{petCode} chuyển đến /pet.html?code={petCode}.
+
+GET /api/customer/pets/{petCode}/invoices/{id}/payment-qr trả ảnh PNG cho người dùng đã đăng nhập khi hóa đơn thuộc thú cưng của phiên và đang chờ thanh toán. Hóa đơn đã thanh toán hoặc mã QR chưa được cấu hình trả 404.

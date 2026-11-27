@@ -18,7 +18,7 @@ bash tests/smoke-test.sh
 
 ## Thử trên giao diện
 
-1. Trong **Hồ sơ thú cưng**, mở mã `PET-000001`. Kiểm tra thông tin thú cưng và chủ nuôi từ AWS, lịch sử khám từ GCP và mã QR. Mở liên kết công khai để kiểm tra payload loại thông tin chủ nuôi.
+1. Trong **Hồ sơ thú cưng**, mở mã `PET-000001`. Kiểm tra thông tin thú cưng và chủ nuôi từ AWS, lịch sử khám từ GCP và mã QR. Mở liên kết công khai để kiểm tra chỉ tên gọi của chủ nuôi được hiện cùng thông tin thú cưng và lịch sử khám.
 2. Trong **Lượt khám**, ghi một lượt khám, bấm **Lập hóa đơn cho lượt khám**, chọn dịch vụ. So sánh số lượng, đơn giá, thành tiền và ngày lập giữa chi tiết trên web và PDF.
 3. Từ tài khoản người dùng, mở **Thú cưng của tôi**, thêm hồ sơ và đặt lịch cho thú cưng vừa tạo. Trong shop, lọc **Tất cả lịch hẹn** theo ngày, bác sĩ và trạng thái rồi xác nhận. Quay lại tài khoản người dùng, chọn **Hủy lịch** và kiểm tra trạng thái **Đã hủy**. Nếu người khác vừa đặt cùng khung, giao diện hiển thị lỗi trùng bác sĩ hoặc thú cưng và tải lại khung giờ.
 4. Trong **Tổng quan**, nút cập nhật kiểm tra health của Customers và Billing trên AWS. Với GCP, gateway gọi các điểm đọc của Vets, Visits và Appointments qua Cloud Run để kiểm tra được cả đường kết nối lẫn service phía sau.
