@@ -165,7 +165,54 @@ legend { padding: 0 .35rem; font-weight: 650; }
   padding: .32rem .45rem;
 }
 .site-nav button, .site-nav a { border-radius: 999px; }
-.storefront { background: var(--cream); }
+.storefront { --contact-gutter: 4.35rem; background: var(--cream); }
+.store-contact {
+  position: fixed;
+  z-index: 5;
+  top: clamp(.75rem, 36dvh, calc(100dvh - 8rem));
+  left: .75rem;
+  display: grid;
+  gap: .45rem;
+  padding: .4rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 6px 24px #12372e20;
+}
+.store-hotline { position: relative; }
+.contact-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: white;
+  cursor: pointer;
+}
+.contact-icon:hover { filter: brightness(.88); }
+.contact-phone { background: var(--green); font-size: 1.45rem; list-style: none; }
+.contact-phone::-webkit-details-marker { display: none; }
+.hotline-card {
+  position: absolute;
+  top: 0;
+  left: calc(100% + .9rem);
+  display: grid;
+  min-width: max-content;
+  gap: .2rem;
+  padding: .65rem .9rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #12372e20;
+}
+.hotline-card a { font-size: 1.1rem; font-weight: 700; }
+.contact-messenger { background: #145fdd; }
+.contact-messenger span {
+  width: 1.4rem;
+  height: 1.4rem;
+  background: white;
+  clip-path: polygon(8% 70%, 43% 30%, 58% 49%, 92% 30%, 60% 70%, 43% 51%);
+}
 .store-hero {
   min-height: clamp(420px, 40vw, 625px);
   background:
@@ -185,12 +232,44 @@ legend { padding: 0 .35rem; font-weight: 650; }
   border-radius: 35% 12% 27% 13% / 21% 20% 24% 18%;
   box-shadow: 0 20px 56px #8f46142d;
 }
-.store-hero-inner { position: relative; }
+.store-hero-inner { position: relative; padding-left: max(var(--contact-gutter), clamp(1.25rem, 5vw, 4rem)); }
 .store-copy { max-width: min(42vw, 545px); }
 .store-copy em { color: var(--green); }
 .store-actions button { border-radius: 999px; }
 .store-actions button:first-child { background: var(--green); border-color: var(--green); }
-.store-services { text-align: center; }
+.store-services { padding-left: max(var(--contact-gutter), clamp(1.25rem, 5vw, 4rem)); }
+.store-services h2 { margin-bottom: 1.25rem; }
+.clinic-service-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.clinic-service {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: clamp(1rem, 2.2vw, 1.65rem);
+  box-shadow: var(--shadow);
+}
+.clinic-service-symbol {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  background: var(--mint);
+  border-radius: 14px;
+  font-size: 1.45rem;
+}
+.clinic-service:nth-child(2) .clinic-service-symbol { background: #fff0c9; }
+.clinic-service:nth-child(3) .clinic-service-symbol { background: var(--blue); }
+.clinic-service h3 { margin: .8rem 0 .35rem; font-size: 1.2rem; }
+.clinic-service p, .clinic-service li { color: var(--muted); }
+.clinic-service details { border-top: 1px solid var(--line); padding-top: .65rem; }
+.clinic-service summary { color: var(--green); cursor: pointer; font-weight: 650; }
+.clinic-service ul { padding-left: 1.25rem; }
+.clinic-service li + li { margin-top: .4rem; }
+.store-tools { text-align: center; padding-top: 0; }
 .service-grid article { background: transparent; border: 0; }
 .service-symbol {
   display: grid; place-items: center; width: 80px; height: 80px; margin: 0 auto 1rem;
@@ -222,6 +301,9 @@ textarea { font: inherit; color: inherit; border: 1px solid #aec4b9; border-radi
   .store-hero { min-height: 0; padding-top: .4rem; }
   .store-photo { position: static; width: calc(100% - 2rem); height: clamp(185px, 52vw, 320px); margin: 0 auto; border-width: .4rem; }
   .store-copy { max-width: none; }
+  .store-contact { left: .35rem; padding: .3rem; gap: .35rem; }
+  .store-photo { width: calc(100% - var(--contact-gutter) - 1rem); margin-left: var(--contact-gutter); }
+  .clinic-service-grid { grid-template-columns: 1fr; }
   .service-grid article { padding-block: .55rem; }
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metrics a { padding: .85rem .5rem; }

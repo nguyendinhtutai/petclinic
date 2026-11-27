@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
   <link rel="icon" type="image/png" href="/petclinic-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=invoice-payment">
-  <script type="module" src="/app.js?v=invoice-payment"></script>
+  <link rel="stylesheet" href="/styles.css?v=storefront-services">
+  <script type="module" src="/app.js?v=storefront-services"></script>
 </head>
 <body>
   <header class="top">
@@ -26,6 +26,16 @@
     </form>
   </header>
   <main id="storefront" class="storefront">
+    <aside class="store-contact" aria-label="Liên hệ PetClinic">
+      <details class="store-hotline">
+        <summary class="contact-icon contact-phone" aria-label="Hotline PetClinic"><span aria-hidden="true">☎</span></summary>
+        <div class="hotline-card">
+          <strong>Hotline PetClinic</strong>
+          <a href="tel:0376946462">0376946462</a>
+        </div>
+      </details>
+      <a class="contact-icon contact-messenger" href="https://www.facebook.com/?locale=vi_VN" target="_blank" rel="noopener noreferrer" aria-label="Messenger trên Facebook (mở tab mới)"><span aria-hidden="true"></span></a>
+    </aside>
     <section id="start" class="store-hero">
       <img class="store-photo" src="/clinic-pets.jpg" alt="" width="1200" height="800" fetchpriority="high">
       <div class="store-hero-inner">
@@ -36,13 +46,56 @@
             <button type="button" data-login-role="CUSTOMER">Đặt lịch khám <span aria-hidden="true">→</span></button>
             <button type="button" class="secondary" data-login-role="SHOP">Đăng nhập shop</button>
           </div>
-          <p>Hotline <a href="tel:0376946462">0376946462</a></p>
           <p id="store-notice" role="status" class="warning" hidden></p>
         </div>
       </div>
     </section>
-    <section id="services" class="store-services">
-      <h2>Dịch vụ PetClinic</h2>
+    <section id="services" class="store-services" aria-labelledby="service-title">
+      <h2 id="service-title">Dịch vụ chăm sóc thú cưng</h2>
+      <div class="clinic-service-grid">
+        <article class="clinic-service">
+          <span class="clinic-service-symbol" aria-hidden="true">🩺</span>
+          <h3>Phẫu thuật</h3>
+          <p>Đặt lịch với bác sĩ ngoại khoa để đánh giá tình trạng của thú cưng.</p>
+          <details>
+            <summary>Xem chi tiết</summary>
+            <ul>
+              <li>Khám và trao đổi về phương án điều trị.</li>
+              <li>Hỏi về cách chuẩn bị trước thủ thuật và chăm sóc sau phẫu thuật.</li>
+            </ul>
+            <button type="button" data-login-role="CUSTOMER" data-specialty="Phẫu thuật">Đặt lịch phẫu thuật</button>
+          </details>
+        </article>
+        <article class="clinic-service">
+          <span class="clinic-service-symbol" aria-hidden="true">✂️</span>
+          <h3>Làm đẹp</h3>
+          <p>Chọn lịch chăm sóc lông và vệ sinh cho thú cưng.</p>
+          <details>
+            <summary>Xem chi tiết</summary>
+            <ul>
+              <li>Ghi nhu cầu như tắm, chải lông, tỉa lông hoặc cắt móng khi đặt lịch.</li>
+              <li>Cho phòng khám biết nếu thú cưng có da nhạy cảm hoặc dễ căng thẳng.</li>
+            </ul>
+            <button type="button" data-login-role="CUSTOMER" data-specialty="Làm đẹp">Đặt lịch làm đẹp</button>
+          </details>
+        </article>
+        <article class="clinic-service">
+          <span class="clinic-service-symbol" aria-hidden="true">🐾</span>
+          <h3>Dịch vụ khác</h3>
+          <p>Gửi nhu cầu khám tổng quát, tái khám hoặc tư vấn chăm sóc.</p>
+          <details>
+            <summary>Xem chi tiết</summary>
+            <ul>
+              <li>Mô tả triệu chứng hoặc lý do đến khám để phòng khám nắm thông tin.</li>
+              <li>Nếu tái khám, mang theo kết quả khám hoặc đơn thuốc trước đó nếu có.</li>
+            </ul>
+            <button type="button" data-login-role="CUSTOMER" data-specialty="Dịch vụ khác">Đặt lịch tư vấn</button>
+          </details>
+        </article>
+      </div>
+    </section>
+    <section class="store-services store-tools" aria-labelledby="store-tools-title">
+      <h2 id="store-tools-title">Tiện ích trực tuyến</h2>
       <div class="service-grid">
         <article><span class="service-symbol" aria-hidden="true">🐾</span><h3>Hồ sơ thú cưng</h3><p>Xem hồ sơ và mã QR của thú cưng.</p></article>
         <article><span class="service-symbol" aria-hidden="true">🗓️</span><h3>Lịch khám</h3><p>Chọn bác sĩ và theo dõi lịch đã đặt.</p></article>

@@ -776,6 +776,9 @@ function loginMode(registration) {
 for (const button of document.querySelectorAll("[data-login-role]")) {
   button.addEventListener("click", () => {
     loginRole = button.dataset.loginRole;
+    if (loginRole === "CUSTOMER") {
+      form("customer-booking").elements.specialty.value = button.dataset.specialty ?? "";
+    }
     form("login-form").reset();
     loginMode(false);
     loginScreen.showModal();
