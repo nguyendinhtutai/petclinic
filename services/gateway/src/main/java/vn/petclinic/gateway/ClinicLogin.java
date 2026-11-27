@@ -112,6 +112,7 @@ class ClinicLogin {
     record InternalGoogleLink(String username, String passwordHash, long ownerId, String email,
                               String subject, String displayName) {}
     record RegistrationResult(boolean approved) {}
+    record Shop(String username, String displayName) {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ClinicLogin.class);
     private final LoginAccount shop;
@@ -212,10 +213,32 @@ class ClinicLogin {
                     MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
             if (result.getStatusCode().value() == 409) throw usernameExists();
             if (result.getStatusCode().value() != 201) throw ApiException.invalid("Không thể tạo tài khoản với thông tin đã nhập.");
-            return ResponseEntity.status(201).body(new RegistrationResult(true));
+            return ResponseEntity.status(201).body(new RegistrationResult(input.role() == ClinicRole.CUSTOMER));
         } finally {
             registrationLock.unlock();
         }
+    }
+
+    @GetMapping("/pending-shops")
+    Shop[] pendingShops(HttpServletRequest request) {
+        requireAdministrator(request);
+        return upstream.get(customersUrl, ACCOUNT_PATH + "/pending-shops", Shop[].class);
+    }
+
+    @PostMapping("/pending-shops/{username}")
+    ResponseEntity<Void> approveShop(@PathVariable String username, HttpServletRequest request) {
+        requireAdministrator(request);
+        if (!validUsername(username)) throw ApiException.missing("Không tìm thấy đăng ký shop.");
+        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/pending-shops/" + username,
+                HttpMethod.POST, null, null);
+        if (result.getStatusCode().value() != 204) throw ApiException.missing("Không tìm thấy đăng ký shop.");
+        return ResponseEntity.noContent().build();
+    }
+
+    private static void requireAdministrator(HttpServletRequest request) {
+        var identity = ClinicSession.current(request);
+        if (identity == null || !identity.administrator())
+            throw new ApiException(403, "FORBIDDEN", "Chức năng này dành cho quản trị phòng khám.");
     }
 
     @GetMapping("/config")

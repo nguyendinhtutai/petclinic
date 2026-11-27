@@ -195,7 +195,7 @@ class GatewayTest {
     }
 
     @Test
-    void newShopCanAccessManagementImmediatelyAfterRegistration() throws Exception {
+    void newShopRequiresAdministratorApproval() throws Exception {
         var signup = """
                 {"username":"shopmoi","password":"abc123","role":"SHOP","displayName":"Shop mới"}
                 """;
@@ -203,18 +203,33 @@ class GatewayTest {
                 eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
                 .thenReturn(ResponseEntity.status(201).build());
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.approved").value(true));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.approved").value(false));
 
         var credentials = TEST_LOGIN.replace("nhanvien", "shopmoi");
         when(upstream.get("http://customers", "/api/internal/clinic-accounts/SHOP/shopmoi", ClinicLogin.StoredAccount.class))
-                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, true));
+                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, false),
+                        new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, true));
         var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true)).andReturn();
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false)).andReturn();
         var session = (MockHttpSession) signedIn.getRequest().getSession(false);
+        mvc.perform(get("/api/owners").session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/auth/pending-shops").session(session)).andExpect(status().isForbidden());
+        var admin = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(TEST_LOGIN))
+                .andExpect(status().isOk()).andReturn();
+        var adminSession = (MockHttpSession) admin.getRequest().getSession(false);
+        var csrf = new ObjectMapper().readTree(admin.getResponse().getContentAsByteArray()).get("csrfToken").asText();
+        when(upstream.exchange("http://customers", "/api/internal/clinic-accounts/pending-shops/shopmoi",
+                HttpMethod.POST, null, null)).thenReturn(ResponseEntity.noContent().build());
+        mvc.perform(post("/api/auth/pending-shops/shopmoi").session(adminSession))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/pending-shops/shopmoi").session(adminSession).header("X-CSRF-Token", csrf))
+                .andExpect(status().isNoContent());
+        var approved = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true)).andReturn();
         when(upstream.exchange(eq("http://customers"), eq("/api/owners"), eq(HttpMethod.GET),
                 isNull(), any(byte[].class))).thenReturn(ResponseEntity.ok("[]".getBytes()));
-        mvc.perform(get("/api/owners").session(session)).andExpect(status().isOk());
-        mvc.perform(get("/api/auth/pending-shops").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/owners").session((MockHttpSession) approved.getRequest().getSession(false)))
+                .andExpect(status().isOk());
         mvc.perform(get("/api/internal/clinic-accounts/SHOP/shopmoi").header("X-API-Key", "CHANGE_ME"))
                 .andExpect(status().isNotFound());
     }

@@ -4,7 +4,7 @@
 
 ## Bản demo online
 
-Bản demo dùng HTTPS trên hostname mặc định của CloudFront. Chọn **Đăng nhập người dùng** để xem thú cưng và lịch khám gắn với tài khoản, hoặc **Đăng nhập shop** để quản lý phòng khám. Người dùng và shop đều có thể tự tạo tài khoản; shop có thể đăng nhập và sử dụng khu vực quản lý ngay sau khi đăng ký. Hồ sơ QR mẫu có thể mở trực tiếp. [Mở PetClinic](https://dzt96yve7nhex.cloudfront.net/) · [Hồ sơ thú cưng mẫu](https://dzt96yve7nhex.cloudfront.net/pet/PET-000001)
+Bản demo dùng HTTPS trên hostname mặc định của CloudFront. Chọn **Đăng nhập người dùng** để xem thú cưng và lịch khám gắn với tài khoản, hoặc **Đăng nhập shop** để quản lý phòng khám. Người dùng có thể tự tạo tài khoản. Shop mới cần quản trị viên duyệt trước khi vào khu vực quản lý. Hồ sơ QR mẫu có thể mở trực tiếp. [Mở PetClinic](https://dzt96yve7nhex.cloudfront.net/) · [Hồ sơ thú cưng mẫu](https://dzt96yve7nhex.cloudfront.net/pet/PET-000001)
 
 Smoke qua website đạt 7/7, gồm đọc dữ liệu từ hai cloud, đặt lịch và tải hóa đơn PDF. [Kết quả AWS](docs/evidence/aws-deployment.md) · [Kết quả GCP](docs/evidence/gcp-deployment.md)
 

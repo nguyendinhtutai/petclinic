@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=petclinic-dashboard-sidebar-v2">
-  <script type="module" src="/app.js?v=petclinic-dashboard-sidebar-v2"></script>
+  <link rel="stylesheet" href="/styles.css?v=petclinic-shop-approval">
+  <script type="module" src="/app.js?v=petclinic-shop-approval"></script>
 </head>
 <body>
   <header class="top">
@@ -468,6 +468,13 @@
       </div>
     </div>
   </main>
+  <main id="shop-status" class="customer-screen" hidden>
+    <section class="card">
+      <h1>Tài khoản shop đang chờ duyệt</h1>
+      <p>Khi quản trị viên duyệt yêu cầu, hãy đăng xuất và đăng nhập lại để vào khu vực quản lý.</p>
+      <p id="shop-status-notice" role="status" hidden></p>
+    </section>
+  </main>
   <div id="dashboard" class="customer-app-shell shop-dashboard-shell" hidden>
     <aside class="customer-sidebar shop-sidebar" aria-label="Điều hướng phòng khám">
       <a class="customer-side-brand" href="#home">
@@ -509,6 +516,9 @@
         <a href="#billing">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-1.7L12 21l-3-1.7L6 21zM9 8h6m-6 4h6m-6 4h3"/></svg><span>Hóa đơn</span>
         </a>
+        <a id="shop-review-link" href="#shop-review" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg><span>Duyệt shop</span>
+        </a>
       </nav>
       <div class="customer-sidebar-help">
         <span>CHĂM SÓC &amp; HỖ TRỢ</span>
@@ -518,6 +528,11 @@
     <main class="customer-workspace shop-dashboard-workspace">
       <div class="customer-content shop-dashboard-content">
         <p id="notice" role="status" aria-live="polite" hidden></p>
+        <section id="shop-review" class="panel" hidden>
+          <h1>Đăng ký shop</h1>
+          <p>Chỉ duyệt tài khoản được phép truy cập dữ liệu phòng khám.</p>
+          <div id="shop-list" class="records"></div>
+        </section>
         <section id="home" class="panel">
         <header class="customer-overview-heading shop-overview-heading">
           <span class="customer-eyebrow">TỔNG QUAN</span>

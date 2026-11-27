@@ -7,6 +7,7 @@ const loginNotice = $("#login-notice");
 const passwordResetScreen = $("#password-reset-screen");
 const storefront = $("#storefront");
 const customerScreen = $("#customer-dashboard");
+const shopStatus = $("#shop-status");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const clock = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
 const vetPortraits = new Map([
@@ -50,6 +51,7 @@ function message(text, error = false) {
   const target = !passwordResetScreen.hidden ? $("#password-reset-notice")
     : loginScreen.open ? loginNotice
     : !customerScreen.hidden ? $("#customer-notice")
+    : !shopStatus.hidden ? $("#shop-status-notice")
     : dashboard.hidden ? $("#store-notice") : notice;
   target.textContent = text;
   target.hidden = !text;
@@ -1072,13 +1074,27 @@ async function customerSlots() {
   }
 }
 
+async function loadShopReviews() {
+  const shops = await api("/auth/pending-shops");
+  records($("#shop-list"), shops, (shop) => [
+    element("strong", shop.displayName),
+    element("span", shop.username),
+    action("Duyệt", async () => {
+      if (!window.confirm("Cấp quyền quản lý phòng khám cho " + shop.displayName + "?")) return;
+      await api("/auth/pending-shops/" + encodeURIComponent(shop.username), { method: "POST" });
+      await loadShopReviews();
+      message("Đã duyệt tài khoản shop.");
+    })
+  ], "Chưa có yêu cầu đăng ký.");
+}
+
 const views = { home: loadOverview, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
-  billing: loadBilling };
+  billing: loadBilling, "shop-review": loadShopReviews };
 
 async function navigate() {
   if (dashboard.hidden) return;
   const anchor = location.hash.slice(1);
-  const name = Object.hasOwn(views, anchor) ? anchor : "home";
+  const name = Object.hasOwn(views, anchor) && (anchor !== "shop-review" || session.administrator) ? anchor : "home";
   const current = ++loadVersion;
   for (const section of document.querySelectorAll(".panel")) section.hidden = section.id !== name;
   for (const link of dashboard.querySelectorAll("nav a")) {
@@ -1096,13 +1112,16 @@ async function navigate() {
 async function enterDashboard(identity) {
   session = identity;
   const isCustomer = identity.role === "CUSTOMER";
+  const isShop = identity.role === "SHOP" && identity.approved;
   document.body.classList.toggle("customer-dashboard-active", isCustomer);
-  document.body.classList.toggle("shop-dashboard-active", identity.role === "SHOP");
+  document.body.classList.toggle("shop-dashboard-active", isShop);
   if (loginScreen.open) loginScreen.close();
   storefront.hidden = true;
   $("#public-nav").hidden = true;
   customerScreen.hidden = !isCustomer;
-  dashboard.hidden = identity.role !== "SHOP";
+  dashboard.hidden = !isShop;
+  shopStatus.hidden = identity.role !== "SHOP" || identity.approved;
+  $("#shop-review-link").hidden = !identity.administrator;
   $(".brand").href = dashboard.hidden ? "#" : "#home";
   form("logout-form").hidden = false;
   $("#staff-name").textContent = identity.username;
@@ -1380,7 +1399,7 @@ onSubmit("login-form", async (target) => {
       }
       await api("/auth/register", { method: "POST", body });
       loginMode(false);
-      message(loginRole === "SHOP" ? "Đã tạo tài khoản shop. Bạn có thể đăng nhập ngay."
+      message(loginRole === "SHOP" ? "Đã gửi đăng ký shop. Bạn có thể đăng nhập để xem trạng thái."
         : "Đã tạo tài khoản. Bạn có thể đăng nhập ngay.");
       $("#login-password").focus();
     } else {

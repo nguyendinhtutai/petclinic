@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -70,10 +71,26 @@ class ClinicAccounts {
                 INSERT INTO clinic_accounts (role, username, password_hash, display_name, owner_id, approved, email)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, role.name(), input.username(), input.passwordHash(), input.displayName().strip(), ownerId,
-                    true, normalizedEmail(input.email()));
+                    role == Role.CUSTOMER, normalizedEmail(input.email()));
         } catch (DuplicateKeyException error) {
             throw new ApiException(409, "ACCOUNT_EXISTS", "Tên đăng nhập hoặc email này đã được sử dụng.");
         }
+    }
+
+    record Shop(String username, String displayName) {}
+
+    @GetMapping("/pending-shops")
+    List<Shop> pending() {
+        return database.query("""
+                SELECT username, display_name FROM clinic_accounts WHERE role = 'SHOP' AND NOT approved ORDER BY username
+                """, (row, index) -> new Shop(row.getString(1), row.getString(2)));
+    }
+
+    @PostMapping("/pending-shops/{username}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void approve(@PathVariable String username) {
+        if (database.update("UPDATE clinic_accounts SET approved = true WHERE role = 'SHOP' AND username = ?", username) == 0)
+            throw ApiException.missing("Không tìm thấy đăng ký shop.");
     }
 
     @GetMapping("/{role}/{username}")

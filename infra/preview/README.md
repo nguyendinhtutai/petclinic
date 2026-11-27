@@ -42,3 +42,5 @@ Lần khởi động đầu tiên trên GKE có thể mất vài phút để Spr
 ```
 
 Script trên áp dụng cấu hình nền. Khi áp dụng lại, cần khôi phục các URL liên cloud của bản thử nghiệm. Trên AWS, đặt `VETS_URL`, `VISITS_URL`, `APPOINTMENTS_URL` của Gateway và `VISITS_URL` của Billing thành `https://petclinic-api-edge-uo6houcirq-as.a.run.app/api/vets/preview-cloud`. Trên GCP, đặt `CUSTOMERS_URL` của Visits và Appointments thành `https://dzt96yve7nhex.cloudfront.net/preview-cloud`. Sau khi đồng bộ khóa preview giữa hai cụm, khởi động lại Deployment dùng khóa để môi trường nhận giá trị mới.
+
+Bản preview `99ad0c5` đã chạy migration Customers V5 tự duyệt shop. Bản phát hành công khai thay V5 bằng thao tác giữ nguyên trạng thái duyệt. Vì vậy khi nâng cấp Customers từ bản preview cũ, Flyway sẽ báo khác checksum. Với cơ sở dữ liệu mẫu mới, V5 chạy bình thường. Nếu cần giữ dữ liệu mẫu cũ, đối chiếu các tài khoản từng được tự duyệt và xử lý lịch sử migration trước khi triển khai Customers.

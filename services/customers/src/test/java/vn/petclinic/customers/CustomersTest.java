@@ -52,13 +52,19 @@ class CustomersTest {
     }
 
     @Test
-    void registersShopsAsApprovedImmediately() throws Exception {
+    void requiresApprovalForNewShops() throws Exception {
         mvc.perform(post("/api/internal/clinic-accounts/SHOP").header("X-API-Key", "CHANGE_ME")
                         .contentType("application/json").content("""
                             {"username":"newshop","passwordHash":"password-hash","displayName":"New Shop"}
                             """))
                 .andExpect(status().isCreated());
 
+        mvc.perform(get("/api/internal/clinic-accounts/SHOP/newshop").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false));
+        mvc.perform(get("/api/internal/clinic-accounts/pending-shops").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].username").value("newshop"));
+        mvc.perform(post("/api/internal/clinic-accounts/pending-shops/newshop").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isNoContent());
         mvc.perform(get("/api/internal/clinic-accounts/SHOP/newshop").header("X-API-Key", "CHANGE_ME"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true));
     }

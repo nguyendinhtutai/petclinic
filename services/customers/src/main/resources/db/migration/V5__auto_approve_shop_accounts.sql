@@ -1,3 +1,2 @@
-UPDATE clinic_accounts
-SET approved = true
-WHERE role = 'SHOP' AND approved = false;
+-- Preserve each shop's existing approval decision.
+SELECT 1;
