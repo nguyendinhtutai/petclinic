@@ -10,6 +10,6 @@ Tạo hash PBKDF2-HMAC-SHA256 bằng Python 3. Script hỏi mật khẩu trực 
 python -c 'import base64, getpass, hashlib, secrets; salt=secrets.token_bytes(16); password=getpass.getpass("Mat khau: ").encode(); hashed=hashlib.pbkdf2_hmac("sha256", password, salt, 600000); print(":".join(base64.b64encode(part).decode() for part in (salt, hashed)))'
 ```
 
-Trên EKS, cấu hình hai giá trị trong Secret `petclinic-login` theo mẫu AWS và restart Deployment gateway khi thay tài khoản quản trị. Tài khoản này đăng nhập qua lối **Shop** và có mục **Duyệt shop**. Chỉ duyệt tài khoản được phép truy cập dữ liệu của cùng phòng khám. Shop đang chờ duyệt chỉ xem được trạng thái. Sau khi duyệt, shop đăng nhập lại để nhận quyền.
+Trên EKS, cấu hình hai giá trị trong Secret `petclinic-login` theo mẫu AWS và restart Deployment gateway khi thay tài khoản quản trị. Tài khoản này đăng nhập qua lối **Shop** và vẫn có quyền quản trị các chức năng nội bộ như cấu hình QR. Shop tự đăng ký được cấp quyền quản lý ngay lập tức; dashboard hiện dùng chung dữ liệu, chưa tách theo từng shop.
 
 Người dùng có thể tự đăng ký. Hệ thống tạo hồ sơ chủ nuôi mới cùng tài khoản trong một giao dịch PostgreSQL của service customers. Người dùng tự thêm thú cưng vào hồ sơ gắn với phiên đăng nhập và có thể đặt, xem hoặc hủy lịch của thú cưng đó. Tài khoản khách mẫu gắn với một hồ sơ đã có có thể cấu hình qua `CLINIC_CUSTOMER_USERNAME`, `CLINIC_CUSTOMER_PASSWORD_HASH` và `CLINIC_CUSTOMER_OWNER_ID`. Các lời gọi máy với `X-API-Key` tiếp tục dùng đường dẫn API hiện tại.

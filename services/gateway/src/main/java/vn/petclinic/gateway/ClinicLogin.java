@@ -1,14 +1,20 @@
 package vn.petclinic.gateway;
 
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
+import com.google.api.client.http.javanet.NetHttpTransport;
+import com.google.api.client.json.gson.GsonFactory;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -23,11 +29,18 @@ import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailException;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -70,21 +83,52 @@ record ClinicSession(String username, String csrfToken, ClinicRole role, boolean
 class ClinicLogin {
     record Credentials(String username, String password, ClinicRole role) {}
     record Registration(@NotNull ClinicRole role, @NotBlank @Pattern(regexp = "[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}") String username,
-                        @NotBlank @Size(min = 12, max = 128) String password,
+                        @NotBlank @Pattern(regexp = "(?=.*[a-zA-Z])(?=.*[0-9]).{6,128}") String password,
                         @NotBlank @Size(max = 120) String displayName,
+                        @Email @Size(max = 254) String email,
                         @Size(max = 32) String phone, @Size(max = 240) String address) {}
-    record InternalRegistration(String username, String passwordHash, String displayName, String phone, String address) {}
-    record StoredAccount(String passwordHash, Long ownerId, boolean approved) {}
-    record Shop(String username, String displayName) {}
+    record InternalRegistration(String username, String passwordHash, String displayName, String email,
+                                String phone, String address) {}
+    record StoredAccount(String passwordHash, Long ownerId, boolean approved, String username, String email,
+                         String displayName, String googleSubject) {
+        StoredAccount(String passwordHash, Long ownerId, boolean approved) {
+            this(passwordHash, ownerId, approved, null, null, null, null);
+        }
+    }
+    record GoogleCredentials(@NotBlank @Size(max = 8192) String credential,
+                             @Size(max = 120) String displayName, @Size(max = 32) String phone,
+                             @Size(max = 240) String address) {}
+    record GoogleLinkCredentials(@NotBlank @Size(max = 8192) String credential,
+                                 @NotBlank @Size(max = 254) String username,
+                                 @NotBlank @Size(max = 128) String password) {}
+    record GoogleProfileRequired(String email, String displayName) {}
+    record PasswordResetRequest(@NotBlank @Email @Size(max = 254) String email) {}
+    record PasswordResetCompletion(@NotBlank @Size(max = 128) String token,
+                                   @NotBlank @Pattern(regexp = "(?=.*[a-zA-Z])(?=.*[0-9]).{6,128}") String password) {}
+    record PasswordResetIssue(String email, String tokenHash) {}
+    record PasswordResetTarget(String email, String displayName) {}
+    record PasswordResetToken(String tokenHash, String passwordHash) {}
+    record InternalGoogleRegistration(String subject, String email, String displayName, String phone, String address) {}
+    record InternalGoogleLink(String username, String passwordHash, long ownerId, String email,
+                              String subject, String displayName) {}
     record RegistrationResult(boolean approved) {}
 
+    private static final Logger LOG = LoggerFactory.getLogger(ClinicLogin.class);
     private final LoginAccount shop;
     private final LoginAccount customer;
     private final long customerOwnerId;
     private final Upstream upstream;
     private final ObjectMapper json;
     private final String customersUrl;
+    private final String googleClientId;
+    private final String publicBaseUrl;
+    private final String mailFrom;
+    private final String smtpHost;
+    private final String smtpUsername;
+    private final JavaMailSender mailSender;
+    private final GoogleIdTokenVerifier googleVerifier;
     private static final String ACCOUNT_PATH = "/api/internal/clinic-accounts";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final ReentrantLock registrationLock = new ReentrantLock();
 
     ClinicLogin(@Value("${clinic.login-username}") String shopUsername,
@@ -93,6 +137,23 @@ class ClinicLogin {
                 @Value("${clinic.customer-password-hash}") String customerHash,
                 @Value("${clinic.customer-owner-id}") long customerOwnerId, Upstream upstream, ObjectMapper json,
                 @Value("${clinic.customers-url}") String customersUrl) {
+        this(shopUsername, shopHash, customerUsername, customerHash, customerOwnerId, upstream, json, customersUrl,
+                "", "http://localhost:8080", "", "", "", null);
+    }
+
+    @Autowired
+    ClinicLogin(@Value("${clinic.login-username}") String shopUsername,
+                @Value("${clinic.login-password-hash}") String shopHash,
+                @Value("${clinic.customer-username}") String customerUsername,
+                @Value("${clinic.customer-password-hash}") String customerHash,
+                @Value("${clinic.customer-owner-id}") long customerOwnerId, Upstream upstream, ObjectMapper json,
+                @Value("${clinic.customers-url}") String customersUrl,
+                @Value("${clinic.google-client-id:}") String googleClientId,
+                @Value("${clinic.public-base-url:http://localhost:8080}") String publicBaseUrl,
+                @Value("${clinic.mail-from:}") String mailFrom,
+                @Value("${spring.mail.host:}") String smtpHost,
+                @Value("${spring.mail.username:}") String smtpUsername,
+                JavaMailSender mailSender) {
         shop = new LoginAccount(shopUsername, shopHash);
         customer = new LoginAccount(customerUsername, customerHash);
         if (customer.enabled() && customerOwnerId < 1) throw new IllegalArgumentException("Tài khoản người dùng cần ID chủ nuôi.");
@@ -100,6 +161,14 @@ class ClinicLogin {
         this.upstream = upstream;
         this.json = json;
         this.customersUrl = customersUrl;
+        this.googleClientId = googleClientId;
+        this.publicBaseUrl = publicBaseUrl.replaceAll("/+$", "");
+        this.mailFrom = mailFrom.isBlank() ? smtpUsername : mailFrom;
+        this.smtpHost = smtpHost;
+        this.smtpUsername = smtpUsername;
+        this.mailSender = mailSender;
+        googleVerifier = googleClientId.isBlank() ? null : new GoogleIdTokenVerifier.Builder(
+                new NetHttpTransport(), GsonFactory.getDefaultInstance()).setAudience(java.util.List.of(googleClientId)).build();
     }
 
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -109,11 +178,18 @@ class ClinicLogin {
         String username = credentials.username();
         boolean builtIn = account.isNamed(username);
         var stored = account.verify(credentials, () -> {
-            if (builtIn) return account.configured;
+            if (builtIn) {
+                var override = role == ClinicRole.CUSTOMER ? findAccount(role, username) : null;
+                return override == null ? account.configured : override;
+            }
+            if (role == ClinicRole.CUSTOMER && username != null && username.contains("@"))
+                return findAccountByEmail(username);
             return findAccount(role, username);
         });
         long ownerId = builtIn && role == ClinicRole.CUSTOMER ? customerOwnerId : stored.ownerId() == null ? 0 : stored.ownerId();
-        var session = ClinicSession.start(request, builtIn ? account.username : username.toLowerCase(Locale.ROOT), role,
+        String identityName = builtIn && stored.email() == null ? account.username
+                : stored.email() == null ? stored.username() == null ? username : stored.username() : stored.email();
+        var session = ClinicSession.start(request, identityName, role,
                 stored.approved(), builtIn && role == ClinicRole.SHOP, ownerId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(session);
     }
@@ -123,37 +199,129 @@ class ClinicLogin {
         var account = input.role() == ClinicRole.SHOP ? shop : customer;
         if (account.isNamed(input.username())) throw usernameExists();
         if (input.role() == ClinicRole.CUSTOMER
-                && (input.phone() == null || input.phone().isBlank() || input.address() == null || input.address().isBlank()))
-            throw ApiException.invalid("Nhập số điện thoại và địa chỉ.");
+                && (input.email() == null || input.email().isBlank()
+                || input.phone() == null || input.phone().isBlank() || input.address() == null || input.address().isBlank()))
+            throw ApiException.invalid("Nhập email, số điện thoại và địa chỉ.");
         if (!registrationLock.tryLock())
             throw new ApiException(429, "TOO_MANY_ATTEMPTS", "Đang xử lý đăng ký. Vui lòng thử lại.");
         try {
             var data = new InternalRegistration(input.username().toLowerCase(Locale.ROOT), LoginAccount.hash(input.password()),
-                    input.displayName(), input.phone(), input.address());
+                    input.displayName(), input.email() == null ? null : input.email().strip().toLowerCase(Locale.ROOT),
+                    input.phone(), input.address());
             var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/" + input.role(), HttpMethod.POST,
                     MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
             if (result.getStatusCode().value() == 409) throw usernameExists();
             if (result.getStatusCode().value() != 201) throw ApiException.invalid("Không thể tạo tài khoản với thông tin đã nhập.");
-            return ResponseEntity.status(201).body(new RegistrationResult(input.role() == ClinicRole.CUSTOMER));
+            return ResponseEntity.status(201).body(new RegistrationResult(true));
         } finally {
             registrationLock.unlock();
         }
     }
 
-    @GetMapping("/pending-shops")
-    Shop[] pendingShops(HttpServletRequest request) {
-        requireAdministrator(request);
-        return upstream.get(customersUrl, ACCOUNT_PATH + "/pending-shops", Shop[].class);
+    @GetMapping("/config")
+    ResponseEntity<java.util.Map<String, String>> publicAuthConfig() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(java.util.Map.of("googleClientId", googleClientId));
     }
 
-    @PostMapping("/pending-shops/{username}")
-    ResponseEntity<Void> approveShop(@PathVariable String username, HttpServletRequest request) {
-        requireAdministrator(request);
-        if (!validUsername(username)) throw ApiException.missing("Không tìm thấy đăng ký shop.");
-        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/pending-shops/" + username,
-                HttpMethod.POST, null, null);
-        if (result.getStatusCode().value() != 204) throw ApiException.missing("Không tìm thấy đăng ký shop.");
+    @PostMapping(path = "/google", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<?> google(@Valid @RequestBody GoogleCredentials input, HttpServletRequest request)
+            throws IOException {
+        if (googleVerifier == null) throw new ApiException(503, "GOOGLE_NOT_CONFIGURED", "Đăng nhập Google chưa được cấu hình.");
+        var identity = verifyGoogleCredential(input.credential());
+        var profile = identity.getPayload();
+        String email = profile.getEmail().strip().toLowerCase(Locale.ROOT);
+        Object nameClaim = profile.get("name");
+        String displayName = input.displayName() == null || input.displayName().isBlank()
+                ? nameClaim instanceof String name ? name : "" : input.displayName().strip();
+        var data = new InternalGoogleRegistration(profile.getSubject(), email, displayName, input.phone(), input.address());
+        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/google/sign-in", HttpMethod.POST,
+                MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
+        if (result.getStatusCode().value() == 428)
+            return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+                    .body(new GoogleProfileRequired(email, displayName == null ? "" : displayName));
+        if (result.getStatusCode().value() != 200)
+            throw new ApiException(result.getStatusCode().value(), "GOOGLE_ACCOUNT_ERROR",
+                    "Không thể đăng nhập bằng tài khoản Google này.");
+        var account = json.readValue(result.getBody(), StoredAccount.class);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(startCustomerSession(account, request));
+    }
+
+    @PostMapping(path = "/google/link", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<ClinicSession> linkGoogle(@Valid @RequestBody GoogleLinkCredentials input,
+                                             HttpServletRequest request) throws IOException {
+        if (googleVerifier == null) throw new ApiException(503, "GOOGLE_NOT_CONFIGURED", "Đăng nhập Google chưa được cấu hình.");
+        var identity = verifyGoogleCredential(input.credential());
+        var username = input.username().trim();
+        boolean builtIn = customer.isNamed(username);
+        var account = customer.verify(new Credentials(username, input.password(), ClinicRole.CUSTOMER), () -> {
+            if (builtIn) {
+                var override = findAccount(ClinicRole.CUSTOMER, username);
+                return override == null ? customer.configured : override;
+            }
+            if (username.contains("@")) return findAccountByEmail(username);
+            return findAccount(ClinicRole.CUSTOMER, username);
+        });
+        long ownerId = builtIn ? customerOwnerId : account.ownerId() == null ? 0 : account.ownerId();
+        if (ownerId < 1) throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chủ nuôi chưa sẵn sàng.");
+        String accountName = (account.username() == null ? customer.username : account.username()).toLowerCase(Locale.ROOT);
+        String displayName = account.displayName() == null ? accountName : account.displayName();
+        var data = new InternalGoogleLink(accountName, LoginAccount.hash(input.password()), ownerId,
+                identity.getPayload().getEmail().strip().toLowerCase(Locale.ROOT),
+                identity.getPayload().getSubject(), displayName);
+        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/google/link", HttpMethod.POST,
+                MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
+        if (result.getStatusCode().value() != 200)
+            throw new ApiException(result.getStatusCode().value(), "GOOGLE_ACCOUNT_LINKED",
+                    "Không thể liên kết Gmail với tài khoản này.");
+        var linkedAccount = json.readValue(result.getBody(), StoredAccount.class);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(startCustomerSession(linkedAccount, request));
+    }
+
+    @PostMapping(path = "/password-reset", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody PasswordResetRequest input) throws IOException {
+        if (smtpHost.isBlank() || mailFrom.isBlank() || mailSender == null)
+            throw new ApiException(503, "EMAIL_NOT_CONFIGURED", "Dịch vụ gửi email chưa được cấu hình.");
+        byte[] random = new byte[32];
+        SECURE_RANDOM.nextBytes(random);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        String tokenHash = sha256(token);
+        var issue = new PasswordResetIssue(input.email().strip().toLowerCase(Locale.ROOT), tokenHash);
+        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/issue", HttpMethod.POST,
+                MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(issue));
+        if (result.getStatusCode().value() == 404 || result.getStatusCode().value() == 429)
+            return ResponseEntity.noContent().build();
+        if (result.getStatusCode().value() != 200)
+            throw new ApiException(503, "RESET_UNAVAILABLE", "Không thể xử lý yêu cầu đặt lại mật khẩu.");
+        var target = json.readValue(result.getBody(), PasswordResetTarget.class);
+        var mail = new SimpleMailMessage();
+        mail.setFrom(mailFrom);
+        mail.setTo(target.email());
+        mail.setSubject("Đặt lại mật khẩu PetClinic");
+        mail.setText("Xin chào " + target.displayName() + ",\n\n"
+                + "Mở liên kết sau để đặt lại mật khẩu. Liên kết chỉ dùng một lần và hết hạn sau 15 phút:\n"
+                + publicBaseUrl + "/#reset=" + token + "\n\n"
+                + "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.");
+        try {
+            mailSender.send(mail);
+        } catch (MailException error) {
+            LOG.error("Password-reset email delivery failed.");
+            throw new ApiException(503, "EMAIL_DELIVERY_FAILED", "Không gửi được email đặt lại mật khẩu. Vui lòng thử lại sau.");
+        }
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(path = "/password-reset/complete", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> completePasswordReset(@Valid @RequestBody PasswordResetCompletion input) throws JsonProcessingException {
+        var update = new PasswordResetToken(sha256(input.token()), LoginAccount.hash(input.password()));
+        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/complete", HttpMethod.POST,
+                MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(update));
+        if (result.getStatusCode().value() == 204) return ResponseEntity.noContent().build();
+        if (result.getStatusCode().value() == 400 || result.getStatusCode().value() == 404)
+            throw ApiException.invalid("Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
+        throw new ApiException(503, "RESET_UNAVAILABLE", "Không thể đặt lại mật khẩu. Vui lòng thử lại sau.");
     }
 
     private StoredAccount findAccount(ClinicRole role, String username) {
@@ -166,18 +334,53 @@ class ClinicLogin {
         }
     }
 
+    private StoredAccount findAccountByEmail(String email) {
+        try {
+            String encoded = java.net.URLEncoder.encode(email.strip().toLowerCase(Locale.ROOT), StandardCharsets.UTF_8);
+            return upstream.get(customersUrl, ACCOUNT_PATH + "/by-email?email=" + encoded, StoredAccount.class);
+        } catch (ApiException error) {
+            if (error.status == 404) return null;
+            throw error;
+        }
+    }
+
+    private ClinicSession startCustomerSession(StoredAccount account, HttpServletRequest request) {
+        if (account.ownerId() == null || !account.approved())
+            throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chủ nuôi chưa sẵn sàng.");
+        return ClinicSession.start(request, account.email(), ClinicRole.CUSTOMER, true, false, account.ownerId());
+    }
+
+    private GoogleIdToken verifyGoogleCredential(String credential) {
+        final GoogleIdToken token;
+        try {
+            token = googleVerifier.verify(credential);
+        } catch (IOException error) {
+            LOG.error("Google ID token verification could not reach Google's key service.", error);
+            throw new ApiException(503, "GOOGLE_UNAVAILABLE", "Không thể xác minh Google lúc này. Vui lòng thử lại.");
+        } catch (GeneralSecurityException error) {
+            throw new ApiException(401, "INVALID_GOOGLE_CREDENTIAL", "Phiên đăng nhập Google không hợp lệ.");
+        }
+        if (token == null || !Boolean.TRUE.equals(token.getPayload().getEmailVerified())
+                || token.getPayload().getEmail() == null || token.getPayload().getEmail().isBlank())
+            throw new ApiException(401, "INVALID_GOOGLE_CREDENTIAL", "Tài khoản Google chưa được xác minh.");
+        return token;
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException error) {
+            throw new IllegalStateException("SHA-256 is unavailable.", error);
+        }
+    }
+
     private static boolean validUsername(String username) {
         return username.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}");
     }
 
-    private static void requireAdministrator(HttpServletRequest request) {
-        var identity = ClinicSession.current(request);
-        if (identity == null || !identity.administrator())
-            throw new ApiException(403, "FORBIDDEN", "Chức năng này dành cho quản trị phòng khám.");
-    }
-
     private static ApiException usernameExists() {
-        return new ApiException(409, "USERNAME_EXISTS", "Tên đăng nhập này đã được sử dụng.");
+        return new ApiException(409, "ACCOUNT_EXISTS", "Tên đăng nhập hoặc email này đã được sử dụng.");
     }
 
     @GetMapping("/session")
@@ -241,7 +444,7 @@ final class LoginAccount {
     }
 
     ClinicLogin.StoredAccount verify(ClinicLogin.Credentials credentials, java.util.function.Supplier<ClinicLogin.StoredAccount> lookup) {
-        if (credentials.username() == null || credentials.username().isBlank() || credentials.username().length() > 80
+        if (credentials.username() == null || credentials.username().isBlank() || credentials.username().length() > 254
                 || credentials.password() == null || credentials.password().isEmpty() || credentials.password().length() > 128) {
             throw ApiException.invalid("Nhập tên đăng nhập và mật khẩu.");
         }
@@ -251,7 +454,7 @@ final class LoginAccount {
             while (!failures.isEmpty() && !failures.peekFirst().isAfter(cutoff)) failures.removeFirst();
             if (failures.size() >= MAX_FAILURES) throw rateLimited();
             var stored = lookup.get();
-            var fields = stored == null ? null : decodeHash(stored.passwordHash());
+            var fields = stored == null || stored.passwordHash() == null ? null : decodeHash(stored.passwordHash());
             var actual = derive(credentials.password(), fields == null ? DUMMY_SALT : fields[0]);
             if (fields == null || !MessageDigest.isEqual(fields[1], actual)) {
                 failures.addLast(Instant.now());

@@ -4,20 +4,33 @@ const notice = $("#notice");
 const dashboard = $("#dashboard");
 const loginScreen = $("#login-screen");
 const loginNotice = $("#login-notice");
+const passwordResetScreen = $("#password-reset-screen");
 const storefront = $("#storefront");
 const customerScreen = $("#customer-dashboard");
-const shopStatus = $("#shop-status");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const clock = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
+const vetPortraits = new Map([
+  ["Vũ Mai", "/doctor-vu-mai.png"],
+  ["Đỗ Minh", "/doctor-do-minh.png"],
+  ["Hoàng Linh", "/doctor-hoang-linh.png"],
+  ["Bùi Huy", "/doctor-bui-huy.png"]
+]);
 let session;
 let loginRole = "CUSTOMER";
 let registering = false;
+let editingVetId;
+let googleClientId = "";
+let googleButtonRendered = false;
+let pendingGoogleCredential = "";
+let passwordResetToken = "";
 let calendarVersion = 0;
 let petVersion = 0;
 let appointmentVersion = 0;
 let invoiceVersion = 0;
 let customerPet;
 let customerVets = [];
+let customerQrUrls = new Map();
+let customerOverviewVersion = 0;
 let appointmentNames = { pets: new Map(), vets: new Map() };
 let qrUrl;
 let selectionVersion = 0;
@@ -34,9 +47,9 @@ function element(tag, text, className) {
 }
 
 function message(text, error = false) {
-  const target = loginScreen.open ? loginNotice
+  const target = !passwordResetScreen.hidden ? $("#password-reset-notice")
+    : loginScreen.open ? loginNotice
     : !customerScreen.hidden ? $("#customer-notice")
-    : !shopStatus.hidden ? $("#shop-status-notice")
     : dashboard.hidden ? $("#store-notice") : notice;
   target.textContent = text;
   target.hidden = !text;
@@ -57,7 +70,6 @@ async function api(path, { method = "GET", body, binary = false } = {}) {
       session = undefined;
       dashboard.hidden = true;
       customerScreen.hidden = true;
-      shopStatus.hidden = true;
       location.reload();
     }
     throw Object.assign(new Error(data.message || "Yêu cầu thất bại."), { status: response.status, code: data.error });
@@ -222,9 +234,108 @@ async function showOwner(id, target) {
 }
 
 async function loadVets() {
-  records($("#vet-list"), await api("/vets"), (vet) => [
-    element("strong", vet.name), element("span", vet.specialties.join(", "))
-  ]);
+  const vets = await api("/vets");
+  const target = $("#vet-list");
+  target.replaceChildren();
+  if (!vets.length) {
+    target.append(element("p", "Chưa có bác sĩ. Thêm bác sĩ để khách hàng có thể xem và đặt lịch.", "vet-empty-state"));
+    return;
+  }
+  for (const vet of vets) target.append(vetCard(vet, "Sửa thông tin", () => openVetForm(vet)));
+}
+
+function vetCard(vet, actionText, handler) {
+  const card = element("article", undefined, "vet-card");
+  const portrait = element("div", undefined, "vet-card-portrait");
+  const imagePath = vetPortraits.get(vet.name);
+  if (imagePath) {
+    const image = element("img");
+    image.src = imagePath;
+    image.alt = "Bác sĩ " + vet.name;
+    image.loading = "lazy";
+    portrait.append(image);
+  } else {
+    portrait.setAttribute("aria-hidden", "true");
+    portrait.append(element("span", vet.name.trim().charAt(0).toUpperCase() || "B", "vet-card-initial"));
+  }
+  const details = element("div", undefined, "vet-card-details");
+  details.append(element("span", "BÁC SĨ THÚ Y", "vet-card-eyebrow"), element("h2", vet.name));
+  const specialties = element("div", undefined, "vet-card-specialties");
+  for (const specialty of vet.specialties) specialties.append(element("span", specialty));
+  details.append(specialties);
+  const actions = element("div", undefined, "vet-card-actions");
+  actions.append(action(actionText, handler, "vet-card-action"));
+  card.append(portrait, details, actions);
+  return card;
+}
+
+function openVetForm(vet) {
+  const target = form("vet-form");
+  target.reset();
+  editingVetId = vet?.id;
+  if (vet) {
+    target.elements.name.value = vet.name;
+    target.elements.specialties.value = vet.specialties.join(", ");
+  }
+  target.elements.specialties.setCustomValidity("");
+  $("#vet-form-title").textContent = vet ? "Cập nhật bác sĩ" : "Thêm bác sĩ";
+  $("#vet-submit").textContent = vet ? "Lưu thay đổi" : "Lưu bác sĩ";
+  target.hidden = false;
+  target.elements.name.focus();
+}
+
+function closeVetForm() {
+  const target = form("vet-form");
+  target.reset();
+  target.elements.specialties.setCustomValidity("");
+  target.hidden = true;
+  editingVetId = undefined;
+}
+
+async function saveVet(target) {
+  const specialties = value(target, "specialties").split(",").map((item) => item.trim()).filter(Boolean);
+  if (!specialties.length) {
+    target.elements.specialties.setCustomValidity("Nhập ít nhất một chuyên khoa.");
+    target.elements.specialties.reportValidity();
+    return;
+  }
+  target.elements.specialties.setCustomValidity("");
+  const id = editingVetId;
+  await api(id === undefined ? "/vets" : "/vets/" + id, {
+    method: id === undefined ? "POST" : "PUT",
+    body: { name: value(target, "name").trim(), specialties }
+  });
+  closeVetForm();
+  await loadVets();
+  message(id === undefined ? "Đã thêm bác sĩ." : "Đã cập nhật bác sĩ.");
+}
+
+async function loadCustomerVetDirectory() {
+  const vets = await api("/customer/vets");
+  customerVets = vets;
+  const target = $("#customer-vet-list");
+  target.replaceChildren();
+  if (!vets.length) {
+    target.append(element("p", "Phòng khám chưa có thông tin bác sĩ.", "vet-empty-state"));
+    return;
+  }
+  for (const vet of vets) target.append(vetCard(vet, "Đặt lịch", () => bookWithVet(vet)));
+}
+
+function bookWithVet(vet) {
+  if (!customerPet) {
+    message("Chọn thú cưng trước khi đặt lịch với bác sĩ.");
+    setCustomerView("customer-overview-view");
+    $("#customer-pets-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  const booking = form("customer-booking");
+  booking.elements.specialty.value = "";
+  selectCustomerVets();
+  booking.elements.vetId.value = String(vet.id);
+  setCustomerView("customer-appointments");
+  $("#customer-appointments").scrollIntoView({ behavior: "smooth", block: "start" });
+  booking.elements.specialty.focus({ preventScroll: true });
 }
 
 async function showPet(code, inline) {
@@ -676,22 +787,183 @@ async function loadCustomerPetTypes() {
 
 async function loadCustomerPets(preferredCode) {
   const pets = await api("/customer/pets");
-  records($("#customer-pets"), pets, (pet) => [
-    element("strong", pet.name),
-    element("span", pet.petCode + " · Ngày sinh " + pet.birthDate),
-    action("Đặt lịch và xem hồ sơ", () => toggleCustomerPet(pet))
-  ], "Bạn chưa có thú cưng. Thêm hồ sơ để đặt lịch khám.");
+  for (const url of customerQrUrls.values()) URL.revokeObjectURL(url);
+  customerQrUrls.clear();
+  const target = $("#customer-pets");
+  target.replaceChildren();
+  if (!pets.length) {
+    const empty = element("div", undefined, "customer-empty-state");
+    empty.append(element("span", "🐾"), element("strong", "Bắt đầu hồ sơ của bé"),
+      element("p", "Thêm thú cưng để đặt lịch khám và theo dõi chăm sóc."));
+    target.append(empty);
+  }
+  for (const pet of pets) {
+    const card = element("article", undefined, "customer-pet-card");
+    const info = element("div", undefined, "customer-pet-info");
+    info.append(element("span", "HỒ SƠ THÚ CƯNG", "customer-pet-eyebrow"),
+      element("h3", pet.name), element("p", pet.petCode + " · Ngày sinh " + pet.birthDate));
+    const actions = element("div", undefined, "customer-pet-actions");
+    actions.append(action(customerPet?.petCode === pet.petCode ? "Đang xem lịch" : "Đặt lịch và xem hồ sơ",
+      () => toggleCustomerPet(pet), "customer-pet-booking"));
+    const publicLink = element("a", "Hồ sơ công khai ↗");
+    publicLink.href = "/pet/" + encodeURIComponent(pet.petCode);
+    publicLink.target = "_blank";
+    publicLink.rel = "noopener noreferrer";
+    actions.append(publicLink);
+    info.append(actions);
+
+    const qrFigure = element("figure", undefined, "customer-pet-qr");
+    const image = element("img");
+    image.alt = "Mã QR hồ sơ " + pet.name + " (" + pet.petCode + ")";
+    image.loading = "lazy";
+    image.width = 120;
+    image.height = 120;
+    qrFigure.append(image, element("figcaption", "Quét để mở hồ sơ"));
+    card.append(info, qrFigure);
+    target.append(card);
+    loadCustomerPetQr(pet, card, image);
+  }
   $("#customer-add-pet").open = pets.length === 0;
+  $("#customer-pet-count").textContent = String(pets.length);
+  $("#customer-pet-count-panel").textContent = String(pets.length);
   const selected = pets.find((pet) => pet.petCode === preferredCode) ?? pets[0];
   if (selected) await showCustomerPet(selected);
+  else {
+    customerPet = undefined;
+    setCustomerView("customer-overview-view");
+  }
+  await loadCustomerReminders(pets);
+}
+
+async function loadCustomerPetQr(pet, card, image) {
+  try {
+    const blob = await api("/customer/pets/" + encodeURIComponent(pet.petCode) + "/qr", { binary: true });
+    if (!card.isConnected) return;
+    const url = URL.createObjectURL(blob);
+    customerQrUrls.set(pet.petCode, url);
+    image.addEventListener("load", () => {
+      if (customerQrUrls.get(pet.petCode) === url) {
+        URL.revokeObjectURL(url);
+        customerQrUrls.delete(pet.petCode);
+      }
+    }, { once: true });
+    image.src = url;
+  } catch (error) {
+    if (card.isConnected) {
+      const unavailable = element("span", "QR chưa tải", "customer-qr-error");
+      unavailable.title = error.message;
+      image.replaceWith(unavailable);
+    }
+  }
+}
+
+async function loadCustomerReminders(pets) {
+  const version = ++customerOverviewVersion;
+  const list = $("#customer-reminder-list");
+  const todayCount = $("#customer-reminder-today");
+  const overdueCount = $("#customer-reminder-overdue");
+  const nextCount = $("#customer-reminder-next");
+  const overallCount = $("#customer-reminder-count");
+  const empty = element("div", undefined, "customer-empty-state");
+  if (!pets.length) {
+    empty.append(element("span", "🐾"), element("strong", "Chưa có lịch nhắc"),
+      element("p", "Thêm thú cưng rồi đặt lịch để theo dõi chăm sóc tại đây."));
+    list.replaceChildren(empty);
+    todayCount.textContent = "0";
+    overdueCount.textContent = "0";
+    nextCount.textContent = "0";
+    overallCount.textContent = "0";
+    return;
+  }
+  list.replaceChildren(element("p", "Đang tải lịch hẹn…", "customer-reminder-loading"));
+  const results = await Promise.all(pets.map(async (pet) => {
+    try {
+      const appointments = await api("/customer/pets/" + encodeURIComponent(pet.petCode) + "/appointments");
+      return appointments.map((appointment) => ({ appointment, pet }));
+    } catch (error) {
+      return { pet, error };
+    }
+  }));
+  if (version !== customerOverviewVersion) return;
+
+  const failed = results.filter((result) => !Array.isArray(result));
+  const now = Date.now();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const active = results.flatMap((result) => Array.isArray(result) ? result : [])
+    .filter(({ appointment }) => ["BOOKED", "CONFIRMED"].includes(appointment.status))
+    .map((item) => ({ ...item, time: new Date(item.appointment.startTime).getTime() }))
+    .sort((a, b) => a.time - b.time);
+  const overdue = active.filter((item) => item.time < now);
+  const dueToday = active.filter((item) => item.time >= now
+    && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(item.time) === today);
+  const upcoming = active.filter((item) => item.time >= now
+    && item.time <= now + 7 * 24 * 60 * 60 * 1000
+    && !dueToday.includes(item));
+  const reminders = [...overdue, ...dueToday, ...upcoming];
+  todayCount.textContent = String(dueToday.length);
+  overdueCount.textContent = String(overdue.length);
+  nextCount.textContent = String(upcoming.length);
+  overallCount.textContent = String(reminders.length);
+  list.replaceChildren();
+  for (const { appointment, pet, time } of reminders.slice(0, 4)) {
+    const item = element("article", undefined, "customer-reminder-item");
+    const label = time < now ? "Quá hạn" : dueToday.some((entry) => entry.appointment.id === appointment.id)
+      ? "Hôm nay" : "Sắp tới";
+    item.append(element("span", label, "customer-reminder-tag"),
+      element("strong", pet.name),
+      element("p", dateTime.format(new Date(appointment.startTime))));
+    item.append(action("Mở lịch", async () => {
+      await showCustomerPet(pet);
+      await scrollCustomerTo("customer-appointments");
+    }));
+    list.append(item);
+  }
+  if (!reminders.length) {
+    empty.append(element("span", "🐾"), element("strong", "Không có lịch nhắc sắp tới"),
+      element("p", "Lịch đã đặt sẽ hiển thị tại đây."));
+    list.append(empty);
+  }
+  if (failed.length) {
+    list.append(element("p", "Một số lịch hẹn chưa tải được. " + failed[0].error.message, "warning"));
+  }
+}
+
+async function scrollCustomerTo(id) {
+  const detailsView = id === "customer-appointments" || id === "customer-invoices";
+  if (detailsView && !customerPet) {
+    message("Chọn thú cưng hoặc thêm hồ sơ để tiếp tục.");
+    setCustomerView("customer-overview-view");
+    $("#customer-pets-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  const viewId = id === "customer-pets-panel" ? "customer-overview-view" : id;
+  setCustomerView(viewId, id);
+  if (viewId === "customer-vets-view") await loadCustomerVetDirectory();
+  const target = document.getElementById(id === "customer-pets-panel" ? id : viewId);
+  target.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function setCustomerView(viewId, activeTarget = viewId) {
+  $("#customer-overview-view").hidden = viewId !== "customer-overview-view";
+  $("#customer-vets-view").hidden = viewId !== "customer-vets-view";
+  $("#customer-appointments").hidden = viewId !== "customer-appointments";
+  $("#customer-invoices").hidden = viewId !== "customer-invoices";
+  for (const link of document.querySelectorAll(".customer-side-nav [data-customer-target]")) {
+    const active = link.dataset.customerTarget === activeTarget;
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
 }
 
 async function toggleCustomerPet(pet) {
-  if (customerPet !== pet) return showCustomerPet(pet);
+  if (customerPet !== pet) {
+    await showCustomerPet(pet);
+    await scrollCustomerTo("customer-appointments");
+    return;
+  }
   customerPet = undefined;
   resetCustomerSlots();
-  $("#customer-appointments").hidden = true;
-  $("#customer-invoices").hidden = true;
+  setCustomerView("customer-overview-view");
 }
 
 function customerPath() {
@@ -763,8 +1035,6 @@ async function showCustomerPet(pet) {
   $("#customer-calendar-title").textContent = pet.name + " · " + pet.petCode;
   $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
   $("#customer-invoice-list").textContent = "Đang tải hóa đơn…";
-  $("#customer-appointments").hidden = false;
-  $("#customer-invoices").hidden = false;
   await Promise.all([
     api("/customer/vets").then((vets) => {
       if (pet === customerPet) {
@@ -802,27 +1072,13 @@ async function customerSlots() {
   }
 }
 
-async function loadShopReviews() {
-  const shops = await api("/auth/pending-shops");
-  records($("#shop-list"), shops, (shop) => [
-    element("strong", shop.displayName),
-    element("span", shop.username),
-    action("Duyệt", async () => {
-      if (!window.confirm("Cấp quyền quản lý phòng khám cho " + shop.displayName + "?")) return;
-      await api("/auth/pending-shops/" + encodeURIComponent(shop.username), { method: "POST" });
-      await loadShopReviews();
-      message("Đã duyệt tài khoản shop.");
-    })
-  ], "Chưa có yêu cầu đăng ký.");
-}
-
 const views = { home: loadOverview, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
-  billing: loadBilling, "shop-review": loadShopReviews };
+  billing: loadBilling };
 
 async function navigate() {
   if (dashboard.hidden) return;
   const anchor = location.hash.slice(1);
-  const name = Object.hasOwn(views, anchor) && (anchor !== "shop-review" || session.administrator) ? anchor : "home";
+  const name = Object.hasOwn(views, anchor) ? anchor : "home";
   const current = ++loadVersion;
   for (const section of document.querySelectorAll(".panel")) section.hidden = section.id !== name;
   for (const link of dashboard.querySelectorAll("nav a")) {
@@ -839,16 +1095,29 @@ async function navigate() {
 
 async function enterDashboard(identity) {
   session = identity;
+  const isCustomer = identity.role === "CUSTOMER";
+  document.body.classList.toggle("customer-dashboard-active", isCustomer);
+  document.body.classList.toggle("shop-dashboard-active", identity.role === "SHOP");
   if (loginScreen.open) loginScreen.close();
   storefront.hidden = true;
   $("#public-nav").hidden = true;
-  customerScreen.hidden = identity.role !== "CUSTOMER";
-  shopStatus.hidden = identity.role !== "SHOP" || identity.approved;
-  dashboard.hidden = identity.role !== "SHOP" || !identity.approved;
-  $("#shop-review-link").hidden = !identity.administrator;
+  customerScreen.hidden = !isCustomer;
+  dashboard.hidden = identity.role !== "SHOP";
   $(".brand").href = dashboard.hidden ? "#" : "#home";
   form("logout-form").hidden = false;
   $("#staff-name").textContent = identity.username;
+  const initial = identity.username.trim().charAt(0).toUpperCase() || "P";
+  $("#account-avatar").textContent = initial;
+  $("#account-role").textContent = identity.role === "CUSTOMER" ? "Chủ nuôi" : "Phòng khám";
+  $("#shop-sidebar-avatar").textContent = initial;
+  $("#shop-sidebar-name").textContent = identity.username;
+  $("#shop-welcome-title").textContent = "Chào mừng trở lại, " + identity.username;
+  $("#customer-sidebar-avatar").textContent = initial;
+  $("#customer-sidebar-name").textContent = identity.username;
+  if (!customerScreen.hidden) {
+    setCustomerView("customer-overview-view");
+    $("#customer-welcome-title").textContent = "Chào mừng trở lại, " + identity.username;
+  }
   if (!customerScreen.hidden) await run(() => Promise.all([
     loadCustomerPetTypes(), loadCustomerPets(), loadCustomerContact()
   ]));
@@ -866,28 +1135,169 @@ async function restoreSession() {
 function loginMode(registration) {
   registering = registration;
   const shop = loginRole === "SHOP";
-  const signup = shop ? "Đăng ký shop" : "Tạo tài khoản người dùng";
-  const signin = shop ? "Đăng nhập shop" : "Đăng nhập người dùng";
+  const signup = shop ? "Đăng ký shop" : "Tạo tài khoản";
+  const signin = shop ? "Đăng nhập shop" : "Đăng nhập";
+  loginScreen.dataset.layout = "customer";
   $("#login-title").textContent = registration ? signup : signin;
   $("#login-hint").textContent = shop ? "Quản lý hồ sơ, lịch hẹn và hóa đơn của phòng khám."
-    : "Xem thú cưng và lịch khám của bạn.";
+    : registration ? "Tạo hồ sơ để theo dõi sức khỏe và lịch khám của thú cưng."
+    : "Chào mừng bạn quay trở lại với PetClinic.";
+  $("#login-brand-title").textContent = shop ? "Quản lý phòng khám của bạn" : "Hồ sơ số dành cho thú cưng của bạn";
+  $("#login-brand-description").textContent = shop
+    ? "Theo dõi hồ sơ, lịch hẹn và hóa đơn của phòng khám thuận tiện trên một nền tảng."
+    : "Quản lý sức khỏe, lịch tiêm phòng và lịch sử y tế của thú cưng một cách an toàn, mọi lúc mọi nơi.";
   $("#login-submit").textContent = registration ? signup : "Đăng nhập";
-  $("#toggle-registration").textContent = registration ? "Đã có tài khoản? Đăng nhập" : signup;
+  $("#toggle-registration").textContent = registration ? "Đã có tài khoản? Đăng nhập"
+    : shop ? signup : "Chưa có tài khoản? Tạo tài khoản PetClinic";
   const target = form("login-form");
+  $("#username-label-text").textContent = shop ? "Tên đăng nhập hoặc email" : "Email hoặc tên đăng nhập";
+  $("#login-username").placeholder = shop ? "Tên đăng nhập hoặc email" : "Email hoặc tên đăng nhập";
+  $("#username-label").hidden = false;
+  $("#login-password-label").hidden = false;
+  $("#login-password").type = "password";
+  $("#show-login-password").setAttribute("aria-label", "Hiện mật khẩu");
+  $("#show-login-password").setAttribute("aria-pressed", "false");
   target.elements.password.autocomplete = registration ? "new-password" : "current-password";
-  target.elements.password.minLength = registration ? 12 : 0;
-  target.elements.password.placeholder = registration ? "Ít nhất 12 ký tự" : "";
+  target.elements.password.minLength = registration ? 6 : 0;
+  target.elements.password.maxLength = 128;
+  if (registration) target.elements.password.pattern = "(?=.*[A-Za-z])(?=.*[0-9]).{6,128}";
+  else target.elements.password.removeAttribute("pattern");
+  target.elements.password.inputMode = "text";
+  target.elements.password.placeholder = registration ? "Ít nhất 6 ký tự, gồm chữ và số" : "";
+  target.elements.password.title = registration ? "Mật khẩu cần có ít nhất 6 ký tự, gồm cả chữ và số." : "";
   if (registration) target.elements.username.pattern = "[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,79}";
   else target.elements.username.removeAttribute("pattern");
   $("#registration-fields").hidden = !registration;
+  form("login-form").hidden = false;
+  passwordResetScreen.hidden = true;
+  $("#login-home").hidden = false;
+  $("#password-reset-close").hidden = true;
+  $("#password-reset-title").textContent = "Quên mật khẩu";
+  $("#password-reset-hint").textContent = "Nhập email đã đăng ký để nhận liên kết khôi phục mật khẩu.";
+  $("#password-reset-request").hidden = false;
+  $("#password-reset-complete").hidden = true;
+  $("#password-reset-notice").hidden = true;
   $("#registration-name-label span").textContent = shop ? "Tên shop" : "Họ và tên";
   target.elements.displayName.required = registration;
   for (const label of target.querySelectorAll("[data-customer-field]")) {
     label.hidden = shop;
     label.querySelector("input").required = registration && !shop;
   }
+  $("#google-auth").hidden = shop || registration;
+  $("#google-divider").hidden = shop || registration;
+  $("#forgot-password").hidden = shop || registration;
+  $("#google-profile-fields").hidden = true;
+  $("#google-link-fields").hidden = true;
+  $("#google-create-fields").hidden = false;
+  $("#google-link-toggle").hidden = false;
+  for (const field of $("#google-profile-fields").querySelectorAll("input")) field.required = false;
+  $("#login-submit").hidden = false;
+  $("#toggle-registration").hidden = false;
+  pendingGoogleCredential = "";
   loginNotice.hidden = true;
 }
+
+function maybeRenderGoogleButton() {
+  if (!googleClientId || googleButtonRendered || !window.google?.accounts?.id) return;
+  const target = $("#google-signin-button");
+  target.replaceChildren();
+  window.google.accounts.id.initialize({
+    client_id: googleClientId,
+    callback: (response) => run(() => startGoogleLogin(response.credential))
+  });
+  window.google.accounts.id.renderButton(target, {
+    theme: "outline", size: "large", shape: "rectangular", text: "continue_with",
+    width: Math.max(180, Math.min(340, $("#login-form").clientWidth - 8))
+  });
+  googleButtonRendered = true;
+}
+
+async function loadGoogleAuthConfig() {
+  const config = await api("/auth/config");
+  googleClientId = config.googleClientId;
+  $("#google-signin-fallback").hidden = Boolean(googleClientId);
+  if (!googleClientId) return;
+  const script = document.createElement("script");
+  script.src = "https://accounts.google.com/gsi/client";
+  script.async = true;
+  script.defer = true;
+  script.onload = () => {
+    maybeRenderGoogleButton();
+    if (loginScreen.open) loginMode(registering);
+  };
+  script.onerror = () => {
+    if (loginScreen.open) message("Không tải được dịch vụ đăng nhập Google. Hãy thử đăng nhập bằng email.");
+  };
+  document.head.append(script);
+}
+
+async function startGoogleLogin(credential) {
+  if (!credential) throw new Error("Google không trả về thông tin đăng nhập.");
+  pendingGoogleCredential = credential;
+  const result = await api("/auth/google", { method: "POST", body: { credential } });
+  if (result.csrfToken) {
+    await enterDashboard(result);
+    return;
+  }
+  $("#google-auth").hidden = true;
+  $("#google-divider").hidden = true;
+  $("#username-label").hidden = true;
+  $("#login-password-label").hidden = true;
+  $("#forgot-password").hidden = true;
+  $("#registration-fields").hidden = true;
+  $("#login-submit").hidden = true;
+  $("#toggle-registration").hidden = true;
+  $("#google-profile-fields").hidden = false;
+  $("#google-create-fields").hidden = false;
+  $("#google-link-fields").hidden = true;
+  $("#google-link-toggle").hidden = false;
+  for (const id of ["google-profile-name", "google-profile-phone", "google-profile-address"])
+    $("#" + id).required = true;
+  $("#google-profile-name").value = result.displayName;
+  $("#login-hint").textContent = "Hoàn tất hồ sơ chủ nuôi cho " + result.email + ".";
+  $("#google-profile-phone").focus();
+}
+
+async function completeGoogleRegistration() {
+  const fields = ["google-profile-name", "google-profile-phone", "google-profile-address"].map((id) => $("#" + id));
+  if (!fields.every((field) => field.reportValidity())) return;
+  const identity = await api("/auth/google", { method: "POST", body: {
+    credential: pendingGoogleCredential,
+    displayName: $("#google-profile-name").value.trim(),
+    phone: $("#google-profile-phone").value.trim(),
+    address: $("#google-profile-address").value.trim()
+  } });
+  await enterDashboard(identity);
+}
+
+async function completeGoogleLink() {
+  const username = $("#google-link-username");
+  const password = $("#google-link-password");
+  if (!username.reportValidity() || !password.reportValidity()) return;
+  try {
+    const identity = await api("/auth/google/link", { method: "POST", body: {
+      credential: pendingGoogleCredential, username: username.value.trim(), password: password.value
+    } });
+    await enterDashboard(identity);
+  } finally {
+    password.value = "";
+  }
+}
+
+onSubmit("password-reset-request", async (target) => {
+  await api("/auth/password-reset", { method: "POST", body: { email: value(target, "email").trim() } });
+  message("Nếu email có tài khoản, liên kết đặt lại mật khẩu sẽ được gửi trong ít phút.");
+});
+onSubmit("password-reset-complete", async (target) => {
+  await api("/auth/password-reset/complete", { method: "POST", body: {
+    token: passwordResetToken, password: value(target, "password")
+  } });
+  target.reset();
+  target.hidden = true;
+  message("Mật khẩu đã được đặt lại. Bạn có thể đăng nhập bằng mật khẩu mới.");
+  history.replaceState(null, "", location.pathname + location.search);
+  passwordResetToken = "";
+});
 
 for (const button of document.querySelectorAll("[data-login-role]")) {
   button.addEventListener("click", () => {
@@ -898,12 +1308,65 @@ for (const button of document.querySelectorAll("[data-login-role]")) {
     form("login-form").reset();
     loginMode(false);
     loginScreen.showModal();
+    maybeRenderGoogleButton();
     $("#login-username").focus();
   });
 }
+$("#login-home").addEventListener("click", () => loginScreen.close());
 $("#close-login").addEventListener("click", () => loginScreen.close());
 $("#toggle-registration").addEventListener("click", () => loginMode(!registering));
-loginScreen.addEventListener("close", () => form("login-form").reset());
+$("#google-signin-fallback").addEventListener("click", () => {
+  message("Đăng nhập Google chưa được cấu hình. Hãy thêm GOOGLE_CLIENT_ID vào tools/local/.env để bật tính năng này.", true);
+});
+$("#show-login-password").addEventListener("click", () => {
+  const password = $("#login-password");
+  const visible = password.type === "password";
+  password.type = visible ? "text" : "password";
+  $("#show-login-password").setAttribute("aria-label", visible ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+  $("#show-login-password").setAttribute("aria-pressed", String(visible));
+});
+loginScreen.addEventListener("close", () => {
+  form("login-form").reset();
+  loginMode(false);
+});
+$("#forgot-password").addEventListener("click", () => {
+  form("login-form").hidden = true;
+  passwordResetScreen.hidden = false;
+  $("#login-home").hidden = true;
+  $("#password-reset-close").hidden = false;
+  form("password-reset-request").reset();
+  form("password-reset-complete").reset();
+  $("#password-reset-title").textContent = "Quên mật khẩu";
+  $("#password-reset-hint").textContent = "Nhập email đã đăng ký để nhận liên kết khôi phục mật khẩu.";
+  $("#password-reset-request").hidden = false;
+  $("#password-reset-complete").hidden = true;
+  $("#password-reset-notice").hidden = true;
+  form("password-reset-request").elements.email.focus();
+});
+$("#password-reset-close").addEventListener("click", () => {
+  passwordResetScreen.hidden = true;
+  form("login-form").hidden = false;
+  $("#login-home").hidden = false;
+  form("password-reset-request").reset();
+  form("password-reset-complete").reset();
+  $("#password-reset-request").hidden = false;
+  $("#password-reset-complete").hidden = true;
+  $("#password-reset-notice").hidden = true;
+  passwordResetToken = "";
+  $("#login-username").focus();
+});
+$("#google-profile-submit").addEventListener("click", () => run(completeGoogleRegistration, $("#google-profile-submit")));
+$("#google-link-toggle").addEventListener("click", () => {
+  $("#google-create-fields").hidden = true;
+  $("#google-link-fields").hidden = false;
+  $("#google-link-toggle").hidden = true;
+  for (const id of ["google-profile-name", "google-profile-phone", "google-profile-address"])
+    $("#" + id).required = false;
+  $("#google-link-username").required = true;
+  $("#google-link-password").required = true;
+  $("#google-link-username").focus();
+});
+$("#google-link-submit").addEventListener("click", () => run(completeGoogleLink, $("#google-link-submit")));
 
 onSubmit("login-form", async (target) => {
   const body = { role: loginRole, username: value(target, "username").trim(), password: value(target, "password") };
@@ -911,12 +1374,13 @@ onSubmit("login-form", async (target) => {
     if (registering) {
       body.displayName = value(target, "displayName").trim();
       if (loginRole === "CUSTOMER") {
+        body.email = value(target, "email").trim();
         body.phone = value(target, "phone").trim();
         body.address = value(target, "address").trim();
       }
       await api("/auth/register", { method: "POST", body });
       loginMode(false);
-      message(loginRole === "SHOP" ? "Đã gửi đăng ký shop. Bạn có thể đăng nhập để xem trạng thái."
+      message(loginRole === "SHOP" ? "Đã tạo tài khoản shop. Bạn có thể đăng nhập ngay."
         : "Đã tạo tài khoản. Bạn có thể đăng nhập ngay.");
       $("#login-password").focus();
     } else {
@@ -938,6 +1402,9 @@ onSubmit("owner-add", async (target) => {
   await loadOwners(value(form("owner-search"), "q").trim());
   message("Đã thêm chủ nuôi.");
 });
+$("#vet-add-toggle").addEventListener("click", () => openVetForm());
+$("#vet-cancel").addEventListener("click", closeVetForm);
+onSubmit("vet-form", saveVet);
 onSubmit("pet-add", async (target) => {
   const data = Object.fromEntries(new FormData(target));
   data.typeId = Number(data.typeId);
@@ -1041,6 +1508,17 @@ onSubmit("booking", async (target) => {
   }
 });
 $("#customer-load-slots").addEventListener("click", () => run(customerSlots, $("#customer-load-slots")));
+for (const link of document.querySelectorAll("[data-customer-target]")) {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    run(() => scrollCustomerTo(link.dataset.customerTarget));
+  });
+}
+$("#customer-add-pet-action").addEventListener("click", () => {
+  $("#customer-add-pet").open = true;
+  $("#customer-pets-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  form("customer-pet-add").elements.name.focus({ preventScroll: true });
+});
 onSubmit("customer-pet-add", async (target) => {
   const body = { name: value(target, "name").trim(), birthDate: value(target, "birthDate"), typeId: Number(value(target, "typeId")) };
   const added = await api("/customer/pets", { method: "POST", body });
@@ -1106,4 +1584,21 @@ window.addEventListener("hashchange", navigate);
 window.addEventListener("pageshow", (event) => {
   if (event.persisted && session) location.reload();
 });
+const resetLink = location.hash.match(/^#reset=([A-Za-z0-9_-]{32,128})$/);
+if (resetLink) {
+  passwordResetToken = resetLink[1];
+  history.replaceState(null, "", location.pathname + location.search);
+  loginRole = "CUSTOMER";
+  loginMode(false);
+  form("login-form").hidden = true;
+  passwordResetScreen.hidden = false;
+  $("#login-home").hidden = true;
+  $("#password-reset-close").hidden = false;
+  $("#password-reset-title").textContent = "Tạo mật khẩu mới";
+  $("#password-reset-hint").textContent = "Đặt mật khẩu mới cho tài khoản của bạn.";
+  $("#password-reset-request").hidden = true;
+  $("#password-reset-complete").hidden = false;
+  loginScreen.showModal();
+}
+loadGoogleAuthConfig().catch((error) => console.error("Could not load Google sign-in configuration.", error));
 restoreSession();

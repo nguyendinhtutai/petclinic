@@ -16,13 +16,31 @@ clinic:
   customer-username: ${CLINIC_CUSTOMER_USERNAME:}
   customer-password-hash: ${CLINIC_CUSTOMER_PASSWORD_HASH:}
   customer-owner-id: ${CLINIC_CUSTOMER_OWNER_ID:0}
+  google-client-id: ${GOOGLE_CLIENT_ID:}
+  public-base-url: ${CLINIC_PUBLIC_BASE_URL:http://localhost:8080}
+  mail-from: ${MAIL_FROM:}
   customers-url: ${CUSTOMERS_URL}
   vets-url: ${VETS_URL}
   visits-url: ${VISITS_URL}
   appointments-url: ${APPOINTMENTS_URL}
   billing-url: ${BILLING_URL}
+spring:
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS:true}
 management:
   endpoints:
     web:
       exposure:
         include: health
+  health:
+    mail:
+      enabled: false

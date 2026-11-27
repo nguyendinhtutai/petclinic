@@ -78,7 +78,11 @@ class ApiKeyFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
         String path = path(request);
-        if (request.getMethod().equals("POST") && (path.equals("/api/auth/login") || path.equals("/api/auth/register"))) {
+        boolean publicAuthGet = request.getMethod().equals("GET") && path.equals("/api/auth/config");
+        boolean publicAuthPost = request.getMethod().equals("POST")
+                && java.util.Set.of("/api/auth/login", "/api/auth/register", "/api/auth/google", "/api/auth/google/link",
+                "/api/auth/password-reset", "/api/auth/password-reset/complete").contains(path);
+        if (publicAuthGet || publicAuthPost) {
             chain.doFilter(request, response);
             return;
         }

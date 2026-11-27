@@ -114,7 +114,10 @@ class GatewayTest {
         var other = new GatewayController.Pet(9, "PET-000009", "Mây", LocalDate.of(2022, 1, 4), 1, 3);
         when(upstream.get("http://customers", "/api/pets?ownerId=2", GatewayController.Pet[].class))
                 .thenReturn(new GatewayController.Pet[]{own, other});
+        when(upstream.get("http://customers", "/api/pets/code/PET-000001", GatewayController.Pet.class)).thenReturn(own);
         when(upstream.get("http://customers", "/api/pets/code/PET-000009", GatewayController.Pet.class)).thenReturn(other);
+        when(upstream.exchange("http://customers", "/api/pets/PET-000001/qr", HttpMethod.GET, null, null))
+                .thenReturn(ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body(new byte[]{1, 2, 3}));
         var start = OffsetDateTime.parse("2026-11-26T14:00:00+07:00");
         when(upstream.get("http://appointments", "/api/appointments?petId=1", GatewayController.Appointment[].class))
                 .thenReturn(new GatewayController.Appointment[]{
@@ -128,6 +131,9 @@ class GatewayTest {
                 .andExpect(jsonPath("$[0].status").value("BOOKED"));
         mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
         mvc.perform(get("/api/customer/pets/PET-000009/invoices").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/customer/pets/PET-000001/qr").session(session)).andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG)).andExpect(content().bytes(new byte[]{1, 2, 3}));
+        mvc.perform(get("/api/customer/pets/PET-000009/qr").session(session)).andExpect(status().isNotFound());
         var csrf = new ObjectMapper().readTree(signedIn.getResponse().getContentAsString()).get("csrfToken").asText();
         mvc.perform(post("/api/customer/pets/PET-000009/appointments").session(session).header("X-CSRF-Token", csrf)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -189,25 +195,92 @@ class GatewayTest {
     }
 
     @Test
-    void newShopHasNoManagementAccessUntilApproved() throws Exception {
+    void newShopCanAccessManagementImmediatelyAfterRegistration() throws Exception {
         var signup = """
-                {"username":"shopmoi","password":"example-demo-secret","role":"SHOP","displayName":"Shop mới"}
+                {"username":"shopmoi","password":"abc123","role":"SHOP","displayName":"Shop mới"}
                 """;
         when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/SHOP"),
                 eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
                 .thenReturn(ResponseEntity.status(201).build());
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.approved").value(true));
 
         var credentials = TEST_LOGIN.replace("nhanvien", "shopmoi");
         when(upstream.get("http://customers", "/api/internal/clinic-accounts/SHOP/shopmoi", ClinicLogin.StoredAccount.class))
-                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, false));
-        var pending = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false)).andReturn();
-        var session = (MockHttpSession) pending.getRequest().getSession(false);
-        mvc.perform(get("/api/owners").session(session)).andExpect(status().isForbidden());
-        mvc.perform(get("/api/auth/pending-shops").session(session)).andExpect(status().isForbidden());
+                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, true));
+        var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true)).andReturn();
+        var session = (MockHttpSession) signedIn.getRequest().getSession(false);
+        when(upstream.exchange(eq("http://customers"), eq("/api/owners"), eq(HttpMethod.GET),
+                isNull(), any(byte[].class))).thenReturn(ResponseEntity.ok("[]".getBytes()));
+        mvc.perform(get("/api/owners").session(session)).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/pending-shops").session(session)).andExpect(status().isNotFound());
         mvc.perform(get("/api/internal/clinic-accounts/SHOP/shopmoi").header("X-API-Key", "CHANGE_ME"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void registrationRequiresAtLeastSixPasswordCharactersIncludingLettersAndNumbers() throws Exception {
+        for (var password : new String[]{"abc12", "abcdef", "123456"}) {
+            var invalidSignup = """
+                    {"username":"shopmoi","password":"%s","role":"SHOP","displayName":"Shop mới"}
+                    """.formatted(password);
+            mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(invalidSignup))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(upstream, never()).exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/SHOP"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class));
+
+        when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/SHOP"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.status(201).build());
+        for (var password : new String[]{"abc123", "MyPass123456789"}) {
+            var signup = """
+                    {"username":"shopmoi","password":"%s","role":"SHOP","displayName":"Shop mới"}
+                    """.formatted(password);
+            mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
+                    .andExpect(status().isCreated());
+        }
+        verify(upstream, times(2)).exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/SHOP"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class));
+    }
+
+    @Test
+    void exposesGoogleConfigurationAndKeepsGoogleLoginPublicWhenUnconfigured() throws Exception {
+        mvc.perform(get("/api/auth/config")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.googleClientId").value(""));
+        mvc.perform(post("/api/auth/google").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"credential\":\"valid-looking-token\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("GOOGLE_NOT_CONFIGURED"));
+        mvc.perform(post("/api/auth/google/link").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"credential\":\"valid-looking-token\",\"username\":\"khachhang\",\"password\":\"CHANGE_ME\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("GOOGLE_NOT_CONFIGURED"));
+    }
+
+    @Test
+    void registersCustomerEmailAndHandlesPublicPasswordResetCompletion() throws Exception {
+        when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/CUSTOMER"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.status(201).build());
+        var signup = """
+                {"username":"newcustomer","password":"Pet123","role":"CUSTOMER","displayName":"New Customer",
+                 "email":"newcustomer@gmail.com","phone":"0900000002","address":"Hà Nội"}
+                """;
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
+                .andExpect(status().isCreated());
+
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                {"username":"withoutmail","password":"Pet123","role":"CUSTOMER","displayName":"No Email",
+                 "phone":"0900000002","address":"Hà Nội"}
+                """)).andExpect(status().isBadRequest());
+
+        when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/password-reset/complete"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.status(204).body(new byte[0]));
+        mvc.perform(post("/api/auth/password-reset/complete").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"one-time-token\",\"password\":\"Pet12345\"}"))
+                .andExpect(status().isNoContent());
     }
 }

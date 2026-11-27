@@ -5,8 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
   <link rel="icon" type="image/png" href="/petclinic-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=editable-prices">
-  <script type="module" src="/app.js?v=editable-prices"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=petclinic-dashboard-sidebar-v2">
+  <script type="module" src="/app.js?v=petclinic-dashboard-sidebar-v2"></script>
 </head>
 <body>
   <header class="top">
@@ -21,8 +24,17 @@
       <button class="secondary" type="button" data-login-role="SHOP">Dành cho shop</button>
     </nav>
     <form id="logout-form" class="access" hidden>
-      <span id="staff-name"></span>
-      <button type="submit" class="secondary">Đăng xuất</button>
+      <div class="account-summary">
+        <span id="account-avatar" class="account-avatar" aria-hidden="true">P</span>
+        <span class="account-details">
+          <span id="account-role" class="account-role"></span>
+          <strong id="staff-name"></strong>
+        </span>
+      </div>
+      <button type="submit" class="secondary logout-button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3m9-8h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"/></svg>
+        Đăng xuất
+      </button>
     </form>
   </header>
   <main id="storefront" class="storefront">
@@ -38,9 +50,63 @@
     </aside>
     <section id="start" class="store-hero">
       <img class="store-photo" src="/clinic-pets.jpg" alt="" width="1200" height="800" fetchpriority="high">
+      <div class="hero-doodles" aria-hidden="true">
+        <span class="hero-sparkle sparkle-one">✦</span>
+        <span class="hero-sparkle sparkle-two">✦</span>
+        <span class="hero-heart heart-one">♥</span>
+        <span class="hero-heart heart-two">♥</span>
+        <svg class="hero-paw paw-one" viewBox="0 0 48 48" focusable="false"><g fill="currentColor"><ellipse cx="11" cy="12" rx="4" ry="5"/><ellipse cx="23" cy="7" rx="4" ry="5"/><ellipse cx="35" cy="12" rx="4" ry="5"/><ellipse cx="41" cy="23" rx="3.5" ry="4.5"/><path d="M24 18c-8 0-17 9-17 17 0 5 4 7 8 5 4-2 6-3 9-3s6 1 9 3c5 2 9 0 9-5 0-8-9-17-18-17z"/></g></svg>
+        <svg class="hero-paw paw-two" viewBox="0 0 48 48" focusable="false"><g fill="currentColor"><ellipse cx="11" cy="12" rx="4" ry="5"/><ellipse cx="23" cy="7" rx="4" ry="5"/><ellipse cx="35" cy="12" rx="4" ry="5"/><ellipse cx="41" cy="23" rx="3.5" ry="4.5"/><path d="M24 18c-8 0-17 9-17 17 0 5 4 7 8 5 4-2 6-3 9-3s6 1 9 3c5 2 9 0 9-5 0-8-9-17-18-17z"/></g></svg>
+      </div>
+      <div class="hero-characters" aria-hidden="true">
+        <svg class="hero-pet hero-dog" viewBox="0 0 300 320" focusable="false">
+          <defs>
+            <linearGradient id="dog-coat" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f8c56d"/><stop offset="1" stop-color="#c77b32"/></linearGradient>
+            <linearGradient id="dog-ear" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#87502d"/><stop offset="1" stop-color="#4a2e1f"/></linearGradient>
+            <linearGradient id="dog-cream" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff5d8"/><stop offset="1" stop-color="#e7c994"/></linearGradient>
+          </defs>
+          <ellipse cx="151" cy="300" rx="105" ry="13" fill="#57381f" opacity=".18"/>
+          <path d="M84 226C48 229 30 205 39 180c4-12 14-18 25-18-6 15 1 28 20 29" fill="none" stroke="#995923" stroke-width="18" stroke-linecap="round"/>
+          <path d="M84 226C48 229 30 205 39 180c4-12 14-18 25-18-6 15 1 28 20 29" fill="none" stroke="#e9ad57" stroke-width="10" stroke-linecap="round"/>
+          <path d="M90 208c-6 24-7 54-3 79h42l10-53 15 53h43c4-35-1-64-12-88z" fill="url(#dog-coat)" stroke="#57381f" stroke-width="6" stroke-linejoin="round"/>
+          <path d="M125 215c-8 20-6 46 2 68h24l10-44 13 44h22c5-26 1-51-9-70z" fill="url(#dog-cream)"/>
+          <path d="M85 270h45c4 0 7 4 7 8v12H84v-12c0-4 0-8 1-8zm72 0h44c4 0 7 4 7 8v12h-58v-12c0-4 3-8 7-8z" fill="#f3c06b" stroke="#57381f" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M78 104c-29-35-57-14-50 30 5 32 23 54 48 49zm145 0c29-35 57-14 50 30-5 32-23 54-48 49z" fill="url(#dog-ear)" stroke="#57381f" stroke-width="6" stroke-linejoin="round"/>
+          <path d="M91 96c14-19 38-29 60-29s46 10 60 29c17 23 19 67 5 91-14 24-40 38-65 38s-51-14-65-38c-14-24-12-68 5-91z" fill="url(#dog-coat)" stroke="#57381f" stroke-width="6"/>
+          <path d="M118 160c-20-8-34 2-32 19 2 21 22 33 47 26 15-4 22-18 17-31-5-12-17-9-32-14zm64 0c20-8 34 2 32 19-2 21-22 33-47 26-15-4-22-18-17-31 5-12 17-9 32-14z" fill="url(#dog-cream)"/>
+          <ellipse cx="119" cy="132" rx="9" ry="12" fill="#fffdf3"/><ellipse cx="181" cy="132" rx="9" ry="12" fill="#fffdf3"/>
+          <ellipse cx="121" cy="135" rx="4" ry="7" fill="#38251a"/><ellipse cx="179" cy="135" rx="4" ry="7" fill="#38251a"/>
+          <path d="M91 108c11-10 22-12 34-7m50 0c12-5 23-3 34 7" fill="none" stroke="#754728" stroke-width="6" stroke-linecap="round"/>
+          <ellipse cx="150" cy="170" rx="17" ry="12" fill="#4a2e1f"/>
+          <path d="M150 181v11c0 11-11 17-21 12m21-12c0 11 11 17 21 12" fill="none" stroke="#57381f" stroke-width="6" stroke-linecap="round"/>
+          <path d="M145 201c-1 16 18 21 23 7l-4-11z" fill="#dc7d67" stroke="#57381f" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M93 220c25 15 88 16 114 0l-4 17c-31 16-75 15-106-1z" fill="#704229" stroke="#4a2e1f" stroke-width="5"/>
+          <circle cx="151" cy="239" r="10" fill="#f1ca71" stroke="#57381f" stroke-width="4"/>
+        </svg>
+        <svg class="hero-pet hero-cat" viewBox="0 0 300 320" focusable="false">
+          <defs>
+            <linearGradient id="cat-coat" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd17a"/><stop offset="1" stop-color="#d88938"/></linearGradient>
+            <linearGradient id="cat-cream" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff6dd"/><stop offset="1" stop-color="#e9c990"/></linearGradient>
+          </defs>
+          <ellipse cx="150" cy="300" rx="104" ry="13" fill="#57381f" opacity=".18"/>
+          <path d="M205 250c43 6 69-22 65-61-2-17-12-28-25-31 7 18 0 32-18 39" fill="none" stroke="#57381f" stroke-width="19" stroke-linecap="round"/>
+          <path d="M205 250c43 6 69-22 65-61-2-17-12-28-25-31 7 18 0 32-18 39" fill="none" stroke="url(#cat-coat)" stroke-width="11" stroke-linecap="round"/>
+          <path d="M83 214c-8 25-10 55-5 78h48l12-50 13 50h47c4-30 1-57-9-80z" fill="url(#cat-coat)" stroke="#57381f" stroke-width="6" stroke-linejoin="round"/>
+          <path d="M121 221c-8 22-6 47 3 68h23l9-38 12 38h22c5-24 1-48-8-68z" fill="url(#cat-cream)"/>
+          <path d="M77 91 69 37l57 31m40 0 58-31-9 56" fill="url(#cat-coat)" stroke="#57381f" stroke-width="7" stroke-linejoin="round"/>
+          <path d="m83 69 31 5m99-5-31 5" stroke="#d8795b" stroke-width="9" stroke-linecap="round"/>
+          <path d="M86 78c17-17 39-25 64-25s47 8 64 25c19 19 25 51 18 81-8 33-42 57-82 57s-74-24-82-57c-7-30-1-62 18-81z" fill="url(#cat-coat)" stroke="#57381f" stroke-width="6"/>
+          <path d="M105 145c15-12 33-12 46 0-2 16-11 28-23 28s-21-12-23-28zm44 0c13-12 31-12 46 0-2 16-11 28-23 28s-21-12-23-28z" fill="#fff4d8"/>
+          <ellipse cx="127" cy="148" rx="5" ry="9" fill="#4a2e1f"/><ellipse cx="173" cy="148" rx="5" ry="9" fill="#4a2e1f"/>
+          <path d="m142 177 9-6 9 6-9 8z" fill="#75432b"/>
+          <path d="M151 185v10m0 0c-9 12-20 11-27 4m27-4c9 12 20 11 27 4" fill="none" stroke="#57381f" stroke-width="5" stroke-linecap="round"/>
+          <path d="M103 182 55 174m49 18-45 8m138-18 48-8m-50 18 45 8" fill="none" stroke="#57381f" stroke-width="4" stroke-linecap="round"/>
+          <path d="M120 226c16 10 48 10 64 0" fill="none" stroke="#9a5c2d" stroke-width="6" stroke-linecap="round"/>
+        </svg>
+      </div>
       <div class="store-hero-inner">
         <div class="store-copy">
-          <h1>Thú cưng khỏe,<em> cả nhà vui!</em></h1>
+          <h1>Thú cưng khỏe,<em>cả nhà <span>vui!</span></em></h1>
           <p>Đặt lịch khám, xem hồ sơ và theo dõi hóa đơn của thú cưng ngay trên PetClinic.</p>
           <div class="store-actions">
             <button type="button" data-login-role="CUSTOMER">Đặt lịch khám <span aria-hidden="true">→</span></button>
@@ -54,163 +120,410 @@
       <h2 id="service-title">Dịch vụ chăm sóc thú cưng</h2>
       <div class="clinic-service-grid">
         <article class="clinic-service">
-          <span class="clinic-service-symbol" aria-hidden="true">🩺</span>
-          <h3>Phẫu thuật</h3>
-          <p>Đặt lịch với bác sĩ ngoại khoa để đánh giá tình trạng của thú cưng.</p>
-          <details>
-            <summary>Xem chi tiết</summary>
-            <ul>
-              <li>Khám và trao đổi về phương án điều trị.</li>
-              <li>Hỏi về cách chuẩn bị trước thủ thuật và chăm sóc sau phẫu thuật.</li>
-            </ul>
-            <button type="button" data-login-role="CUSTOMER" data-specialty="Phẫu thuật">Đặt lịch phẫu thuật</button>
-          </details>
+          <div class="clinic-service-visual surgery-visual" aria-hidden="true">
+            <img src="/service-surgery.jpg" alt="" width="896" height="490" loading="lazy" decoding="async">
+            <span class="clinic-service-symbol">🩺</span>
+            <span class="clinic-service-label">CHĂM SÓC SỨC KHỎE</span>
+          </div>
+          <div class="clinic-service-body">
+            <h3>Phẫu thuật</h3>
+            <p>Đặt lịch với bác sĩ ngoại khoa để đánh giá tình trạng của thú cưng.</p>
+            <details>
+              <summary>Xem chi tiết</summary>
+              <ul>
+                <li>Khám và trao đổi về phương án điều trị.</li>
+                <li>Hỏi về cách chuẩn bị trước thủ thuật và chăm sóc sau phẫu thuật.</li>
+              </ul>
+              <button type="button" data-login-role="CUSTOMER" data-specialty="Phẫu thuật">Đặt lịch phẫu thuật</button>
+            </details>
+          </div>
         </article>
         <article class="clinic-service">
-          <span class="clinic-service-symbol" aria-hidden="true">✂️</span>
-          <h3>Làm đẹp</h3>
-          <p>Chọn lịch chăm sóc lông và vệ sinh cho thú cưng.</p>
-          <details>
-            <summary>Xem chi tiết</summary>
-            <ul>
-              <li>Ghi nhu cầu như tắm, chải lông, tỉa lông hoặc cắt móng khi đặt lịch.</li>
-              <li>Cho phòng khám biết nếu thú cưng có da nhạy cảm hoặc dễ căng thẳng.</li>
-            </ul>
-            <button type="button" data-login-role="CUSTOMER" data-specialty="Làm đẹp">Đặt lịch làm đẹp</button>
-          </details>
+          <div class="clinic-service-visual grooming-visual" aria-hidden="true">
+            <img src="/service-grooming.jpg" alt="" width="896" height="490" loading="lazy" decoding="async">
+            <span class="clinic-service-symbol">✂️</span>
+            <span class="clinic-service-label">TẮM &amp; CHĂM SÓC LÔNG</span>
+          </div>
+          <div class="clinic-service-body">
+            <h3>Làm đẹp</h3>
+            <p>Chọn lịch chăm sóc lông và vệ sinh cho thú cưng.</p>
+            <details>
+              <summary>Xem chi tiết</summary>
+              <ul>
+                <li>Ghi nhu cầu như tắm, chải lông, tỉa lông hoặc cắt móng khi đặt lịch.</li>
+                <li>Cho phòng khám biết nếu thú cưng có da nhạy cảm hoặc dễ căng thẳng.</li>
+              </ul>
+              <button type="button" data-login-role="CUSTOMER" data-specialty="Làm đẹp">Đặt lịch làm đẹp</button>
+            </details>
+          </div>
         </article>
         <article class="clinic-service">
-          <span class="clinic-service-symbol" aria-hidden="true">🐾</span>
-          <h3>Dịch vụ khác</h3>
-          <p>Gửi nhu cầu khám tổng quát, tái khám hoặc tư vấn chăm sóc.</p>
-          <details>
-            <summary>Xem chi tiết</summary>
-            <ul>
-              <li>Mô tả triệu chứng hoặc lý do đến khám để phòng khám nắm thông tin.</li>
-              <li>Nếu tái khám, mang theo kết quả khám hoặc đơn thuốc trước đó nếu có.</li>
-            </ul>
-            <button type="button" data-login-role="CUSTOMER" data-specialty="Dịch vụ khác">Đặt lịch tư vấn</button>
-          </details>
+          <div class="clinic-service-visual general-visual" aria-hidden="true">
+            <img src="/service-general.jpg" alt="" width="896" height="490" loading="lazy" decoding="async">
+            <span class="clinic-service-symbol">🐾</span>
+            <span class="clinic-service-label">TƯ VẤN &amp; TÁI KHÁM</span>
+          </div>
+          <div class="clinic-service-body">
+            <h3>Dịch vụ khác</h3>
+            <p>Gửi nhu cầu khám tổng quát, tái khám hoặc tư vấn chăm sóc.</p>
+            <details>
+              <summary>Xem chi tiết</summary>
+              <ul>
+                <li>Mô tả triệu chứng hoặc lý do đến khám để phòng khám nắm thông tin.</li>
+                <li>Nếu tái khám, mang theo kết quả khám hoặc đơn thuốc trước đó nếu có.</li>
+              </ul>
+              <button type="button" data-login-role="CUSTOMER" data-specialty="Dịch vụ khác">Đặt lịch tư vấn</button>
+            </details>
+          </div>
         </article>
       </div>
     </section>
     <section class="store-services store-tools" aria-labelledby="store-tools-title">
       <h2 id="store-tools-title">Tiện ích trực tuyến</h2>
       <div class="service-grid">
-        <article><span class="service-symbol" aria-hidden="true">🐾</span><h3>Hồ sơ thú cưng</h3><p>Xem hồ sơ và mã QR của thú cưng.</p></article>
-        <article><span class="service-symbol" aria-hidden="true">🗓️</span><h3>Lịch khám</h3><p>Chọn bác sĩ và theo dõi lịch đã đặt.</p></article>
-        <article><span class="service-symbol" aria-hidden="true">🧾</span><h3>Hóa đơn</h3><p>Xem ngày lập và chi phí khám.</p></article>
+        <article class="online-tool-card">
+          <div class="online-tool-visual pet-record-visual" aria-hidden="true">
+            <img src="/tool-pet-record.jpg" alt="" width="896" height="490" loading="lazy" decoding="async">
+            <span class="tool-visual-badge">🐾</span>
+            <span class="tool-visual-label">HỒ SƠ THÚ CƯNG</span>
+          </div>
+          <div class="online-tool-copy">
+            <span class="tool-eyebrow">Hồ sơ &amp; mã QR</span>
+            <h3>Hồ sơ thú cưng</h3>
+            <p>Xem thông tin và mã QR riêng của từng bé.</p>
+          </div>
+        </article>
+        <article class="online-tool-card">
+          <div class="online-tool-visual appointment-visual" aria-hidden="true">
+            <img src="/tool-appointment.jpg" alt="" width="896" height="490" loading="lazy" decoding="async">
+            <span class="tool-visual-badge">🗓️</span>
+            <span class="tool-visual-label">ĐẶT LỊCH DỄ DÀNG</span>
+          </div>
+          <div class="online-tool-copy">
+            <span class="tool-eyebrow">Chủ động chăm sóc</span>
+            <h3>Lịch khám</h3>
+            <p>Chọn bác sĩ và theo dõi lịch hẹn đã đặt.</p>
+          </div>
+        </article>
+        <article class="online-tool-card">
+          <div class="online-tool-visual invoice-visual" aria-hidden="true">
+            <img src="/tool-invoice.jpg" alt="" width="896" height="490" loading="lazy" decoding="async">
+            <span class="tool-visual-badge">🧾</span>
+            <span class="tool-visual-label">CHI PHÍ MINH BẠCH</span>
+          </div>
+          <div class="online-tool-copy">
+            <span class="tool-eyebrow">Theo dõi chi phí</span>
+            <h3>Hóa đơn</h3>
+            <p>Xem ngày lập và chi phí khám của thú cưng.</p>
+          </div>
+        </article>
       </div>
     </section>
   </main>
   <dialog id="login-screen" class="login-screen" aria-labelledby="login-title">
-    <form id="login-form" class="login-form">
-      <div class="login-heading">
-        <img class="brand-mark" src="/petclinic-logo.png" alt="PetClinic" width="48" height="48">
-        <h2 id="login-title">Đăng nhập người dùng</h2>
-        <button id="close-login" class="secondary" type="button" aria-label="Đóng đăng nhập">×</button>
+    <aside class="login-brand-panel">
+      <div class="login-brand-copy">
+        <span class="login-paw-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="6.1" cy="8" r="2"/><circle cx="11" cy="5.6" r="2"/><circle cx="16.8" cy="7" r="2"/><circle cx="20" cy="11.5" r="1.7"/><path d="M12.4 11.6c-2.2 0-5.7 3.2-5.7 6.1 0 1.5 1.1 2.4 2.5 2.1 1.2-.3 1.8-1 3.2-1s2 .7 3.2 1c1.4.3 2.5-.6 2.5-2.1 0-2.9-3.5-6.1-5.7-6.1Z"/></svg>
+        </span>
+        <h1 id="login-brand-title">Hồ sơ số dành cho thú cưng của bạn</h1>
+        <p id="login-brand-description">Quản lý sức khỏe, lịch tiêm phòng và lịch sử y tế của thú cưng một cách an toàn, mọi lúc mọi nơi.</p>
       </div>
-      <p id="login-hint"></p>
-      <p id="login-notice" class="warning" role="alert" hidden></p>
-      <label>Tên đăng nhập
-        <input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="80" required>
-      </label>
-      <label>Mật khẩu
-        <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
-      </label>
-      <div id="registration-fields" hidden>
-        <label id="registration-name-label"><span>Họ và tên</span>
-          <input name="displayName" maxlength="120" autocomplete="name">
-        </label>
-        <label data-customer-field>Số điện thoại
-          <input name="phone" maxlength="32" type="tel" autocomplete="tel">
-        </label>
-        <label data-customer-field>Địa chỉ
-          <input name="address" maxlength="240" autocomplete="street-address">
-        </label>
+      <img class="login-pets-image" src="/clinic-pets.jpg" alt="" width="1200" height="800">
+    </aside>
+    <section class="login-main">
+      <div class="login-main-top">
+        <button id="login-home" class="login-home-button" type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h12"/></svg>
+          Quay về trang chủ
+        </button>
+        <button id="password-reset-close" class="login-home-button" type="button" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h12"/></svg>
+          Quay về đăng nhập
+        </button>
       </div>
-      <button id="login-submit" type="submit">Đăng nhập</button>
-      <button id="toggle-registration" class="text-button" type="button">Tạo tài khoản người dùng</button>
-    </form>
+      <form id="login-form" class="login-form">
+        <div class="login-heading">
+          <img class="brand-mark" src="/petclinic-logo.png" alt="PetClinic" width="48" height="48">
+          <h2 id="login-title">Đăng nhập người dùng</h2>
+          <button id="close-login" class="secondary" type="button" aria-label="Đóng đăng nhập">×</button>
+        </div>
+        <p id="login-hint"></p>
+        <p id="login-notice" class="warning" role="alert" hidden></p>
+        <label id="username-label"><span id="username-label-text">Email hoặc tên đăng nhập</span>
+          <input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required>
+        </label>
+        <label id="login-password-label">Mật khẩu
+          <span class="password-input-wrap">
+            <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+            <button id="show-login-password" class="password-visibility" type="button" aria-label="Hiện mật khẩu" aria-pressed="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12s3.4-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.4 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>
+            </button>
+          </span>
+        </label>
+        <button id="forgot-password" class="text-button forgot-password" type="button" hidden>Quên mật khẩu?</button>
+        <div id="registration-fields" hidden>
+          <label id="registration-name-label"><span>Họ và tên</span>
+            <input name="displayName" maxlength="120" autocomplete="name">
+          </label>
+          <label data-customer-field>Email Gmail
+            <input name="email" type="email" maxlength="254" autocomplete="email">
+          </label>
+          <label data-customer-field>Số điện thoại
+            <input name="phone" maxlength="32" type="tel" autocomplete="tel">
+          </label>
+          <label data-customer-field>Địa chỉ
+            <input name="address" maxlength="240" autocomplete="street-address">
+          </label>
+        </div>
+        <div id="google-profile-fields" class="google-profile-fields" hidden>
+          <p>Đăng nhập Google lần đầu. Bổ sung thông tin để tạo hồ sơ chủ nuôi.</p>
+          <div id="google-create-fields" class="google-profile-fields">
+            <label>Họ và tên<input id="google-profile-name" maxlength="120" autocomplete="name"></label>
+            <label>Số điện thoại<input id="google-profile-phone" maxlength="32" type="tel" autocomplete="tel"></label>
+            <label>Địa chỉ<input id="google-profile-address" maxlength="240" autocomplete="street-address"></label>
+            <button id="google-profile-submit" type="button">Hoàn tất đăng ký</button>
+          </div>
+          <button id="google-link-toggle" class="text-button" type="button">Đã có tài khoản? Liên kết Gmail để giữ hồ sơ hiện tại</button>
+          <div id="google-link-fields" class="google-profile-fields" hidden>
+            <label>Tên đăng nhập hoặc email<input id="google-link-username" maxlength="254" autocomplete="username"></label>
+            <label>Mật khẩu hiện tại<input id="google-link-password" type="password" maxlength="128" autocomplete="current-password"></label>
+            <button id="google-link-submit" type="button">Xác minh và liên kết</button>
+          </div>
+        </div>
+        <button id="login-submit" type="submit">Đăng nhập</button>
+        <button id="toggle-registration" class="text-button" type="button">Chưa có tài khoản? Tạo tài khoản PetClinic</button>
+        <div id="google-divider" class="login-divider" hidden><span>hoặc</span></div>
+        <div id="google-auth" class="google-auth" hidden>
+          <div id="google-signin-button"></div>
+          <button id="google-signin-fallback" class="google-signin-fallback" type="button" hidden>
+            <span class="google-g" aria-hidden="true">G</span>Tiếp tục với Google
+          </button>
+        </div>
+      </form>
+      <section id="password-reset-screen" class="login-reset-view" aria-labelledby="password-reset-title" hidden>
+        <div class="login-heading">
+          <h2 id="password-reset-title">Quên mật khẩu</h2>
+        </div>
+        <p id="password-reset-hint">Nhập email đã đăng ký để nhận liên kết khôi phục mật khẩu.</p>
+        <p id="password-reset-notice" role="status" aria-live="polite" hidden></p>
+        <form id="password-reset-request" class="password-reset-form">
+          <label>Email đã đăng ký<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+          <button type="submit">Gửi liên kết đặt lại</button>
+        </form>
+        <form id="password-reset-complete" class="password-reset-form" hidden>
+          <label>Mật khẩu mới
+            <input name="password" type="password" minlength="6" maxlength="128"
+              pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" autocomplete="new-password" required>
+          </label>
+          <button type="submit">Lưu mật khẩu mới</button>
+        </form>
+      </section>
+    </section>
   </dialog>
   <main id="customer-dashboard" class="customer-screen" hidden>
-    <div class="customer-heading">
-      <h1>Thú cưng của tôi</h1>
-      <p>Đặt lịch và xem lịch hẹn, hóa đơn theo từng thú cưng.</p>
-      <p>Đặt lịch qua điện thoại <a href="tel:0376946462">0376946462</a></p>
+    <div class="customer-app-shell">
+      <aside class="customer-sidebar" aria-label="Điều hướng người dùng">
+        <a class="customer-side-brand" href="#customer-overview">
+          <img src="/petclinic-logo.png" alt="" width="42" height="42">
+          <span>PetClinic<small>Chăm sóc trọn hành trình</small></span>
+        </a>
+        <div class="customer-sidebar-account">
+          <div class="customer-sidebar-identity">
+            <span id="customer-sidebar-avatar" class="customer-sidebar-avatar" aria-hidden="true">P</span>
+            <span class="customer-sidebar-account-details">
+              <span>Chủ nuôi</span>
+              <strong id="customer-sidebar-name"></strong>
+            </span>
+          </div>
+          <button type="submit" form="logout-form" class="customer-sidebar-logout">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3m9-8h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"/></svg>
+            Đăng xuất
+          </button>
+        </div>
+        <nav class="customer-side-nav" aria-label="Khu vực người dùng">
+          <a href="#customer-overview-view" data-customer-target="customer-overview-view" aria-current="page">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/></svg><span>Tổng quan</span>
+          </a>
+          <a href="#customer-vets-view" data-customer-target="customer-vets-view">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3v5a4 4 0 0 0 8 0V3M5 3h4m4 0h4m-6 9v3a5 5 0 0 0 10 0v-2m-2-2v4m-2-2h4"/></svg><span>Bác sĩ</span>
+          </a>
+          <a href="#customer-pets-panel" data-customer-target="customer-pets-panel">
+            <svg class="paw-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6.3" cy="8" r="2.1"/><circle cx="11" cy="5.6" r="2.1"/><circle cx="16.7" cy="7" r="2.1"/><circle cx="20" cy="11.5" r="1.8"/><path d="M12.4 11.7c-2.2 0-5.7 3.2-5.7 6.1 0 1.5 1.1 2.4 2.5 2.1 1.2-.3 1.8-1 3.2-1s2 .7 3.2 1c1.4.3 2.5-.6 2.5-2.1 0-2.9-3.5-6.1-5.7-6.1Z"/></svg><span>Thú cưng của tôi</span>
+          </a>
+          <a href="#customer-appointments" data-customer-target="customer-appointments">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h3m-3 3h7"/></svg><span>Lịch nhắc chăm sóc</span>
+          </a>
+          <a href="#customer-invoices" data-customer-target="customer-invoices">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-1.7L12 21l-3-1.7L6 21zM9 8h6m-6 4h6m-6 4h3"/></svg><span>Hóa đơn</span>
+          </a>
+        </nav>
+        <div class="customer-sidebar-help">
+          <span>CHĂM SÓC &amp; HỖ TRỢ</span>
+          <a href="tel:0376946462"><b>☎</b><span>Hotline tư vấn<small>0376946462</small></span></a>
+        </div>
+      </aside>
+      <div class="customer-workspace">
+        <div class="customer-content">
+          <p id="customer-notice" role="status" aria-live="polite" hidden></p>
+          <section id="customer-overview-view" class="customer-view">
+            <header id="customer-overview" class="customer-overview-heading">
+              <span class="customer-eyebrow">TỔNG QUAN</span>
+              <h1 id="customer-welcome-title">Chào mừng đến PetClinic</h1>
+              <p>Quản lý hồ sơ, lịch khám và hóa đơn của những người bạn nhỏ.</p>
+            </header>
+            <section class="customer-welcome-panel">
+              <div>
+                <span class="customer-welcome-eyebrow">PETCLINIC · CHĂM SÓC TẬN TÂM</span>
+                <h2>Thú cưng khỏe mạnh, bạn an tâm mỗi ngày.</h2>
+                <p>Hồ sơ và lịch chăm sóc của các bé luôn ở ngay đây.</p>
+                <div class="customer-welcome-stats">
+                  <span>🐾 <strong id="customer-pet-count">0</strong> bé đang chăm sóc</span>
+                  <span>▣ <strong id="customer-reminder-count">0</strong> lịch hẹn sắp tới</span>
+                </div>
+              </div>
+              <div class="customer-welcome-actions">
+                <button id="customer-add-pet-action" type="button" class="customer-action-light">＋ Thêm thú cưng</button>
+                <a href="#customer-appointments" data-customer-target="customer-appointments" class="customer-action-outline">▣ Đặt lịch khám</a>
+              </div>
+            </section>
+            <div class="customer-overview-grid">
+              <section id="customer-pets-panel" class="customer-overview-card">
+                <header class="customer-panel-heading">
+                  <div><span>HỒ SƠ HIỆN CÓ</span><strong id="customer-pet-count-panel">0</strong></div>
+                </header>
+                <div class="customer-panel-title">
+                  <div><h2>Thú cưng của tôi</h2><p>Xem hồ sơ, quét mã QR và quản lý lịch chăm sóc.</p></div>
+                </div>
+                <details id="customer-add-pet" class="customer-add-pet">
+                  <summary>＋ Thêm bé mới</summary>
+                  <form id="customer-pet-add" class="card">
+                    <label>Tên thú cưng<input name="name" maxlength="120" required></label>
+                    <div class="split">
+                      <label>Ngày sinh<input name="birthDate" type="date" required></label>
+                      <label>Loài<select name="typeId" required></select></label>
+                    </div>
+                    <button id="customer-save-pet" disabled>Lưu thú cưng</button>
+                  </form>
+                </details>
+                <div id="customer-pets" class="customer-pets"></div>
+              </section>
+              <section class="customer-overview-card customer-reminders-card">
+                <header class="customer-panel-heading customer-reminders-heading">
+                  <h2>▣ Lịch nhắc cần chú ý</h2>
+                  <a href="#customer-appointments" data-customer-target="customer-appointments">Xem lịch →</a>
+                </header>
+                <div class="customer-reminder-stats">
+                  <span>Đến hạn hôm nay: <strong id="customer-reminder-today">0</strong></span>
+                  <span>Quá hạn: <strong id="customer-reminder-overdue">0</strong></span>
+                  <span>Sắp tới: <strong id="customer-reminder-next">0</strong></span>
+                </div>
+                <div id="customer-reminder-list" class="customer-reminder-list">
+                  <div class="customer-empty-state"><span>🐾</span><strong>Chọn một bé để xem lịch chăm sóc</strong><p>Lịch hẹn và thông tin đặt khám sẽ hiển thị tại đây.</p></div>
+                </div>
+              </section>
+            </div>
+          </section>
+          <section id="customer-vets-view" class="customer-view" hidden>
+            <header class="customer-overview-heading">
+              <span class="customer-eyebrow">ĐỘI NGŨ CHUYÊN MÔN</span>
+              <h1>Bác sĩ phòng khám</h1>
+              <p>Xem chuyên khoa và chọn bác sĩ khi đặt lịch cho thú cưng.</p>
+            </header>
+            <div id="customer-vet-list" class="vet-card-grid"></div>
+          </section>
+          <section id="customer-appointments" class="card customer-detail-section" hidden>
+            <h2 id="customer-calendar-title">Lịch khám</h2>
+            <form id="customer-booking" class="card">
+              <h3>Đăng ký lịch khám</h3>
+              <p class="booking-hint">Chọn dịch vụ và khung giờ bạn có thể đến. Theo dõi xác nhận ở mục Lịch hẹn của tôi.</p>
+              <div class="split">
+                <label>Họ và tên chủ nuôi<input name="ownerName" autocomplete="name" maxlength="120" required></label>
+                <label>Số điện thoại liên hệ<input name="contactPhone" type="tel" autocomplete="tel" maxlength="32" required></label>
+              </div>
+              <div class="split">
+                <label>Giống vật nuôi<input name="petBreed" placeholder="Ví dụ poodle, mèo ta" maxlength="120" required></label>
+                <label>Chuyên khoa hoặc dịch vụ<select name="specialty" required>
+                  <option value="">Chọn dịch vụ</option>
+                  <option>Phẫu thuật</option><option>Làm đẹp</option><option>Dịch vụ khác</option>
+                </select></label>
+              </div>
+              <div class="split">
+                <label>Bác sĩ<select name="vetId" required></select></label>
+                <label>Ngày bạn đến<input name="date" type="date" required></label>
+              </div>
+              <button type="button" id="customer-load-slots" class="secondary">Xem khung giờ</button>
+              <fieldset id="customer-slot-field" hidden><legend>Khung giờ</legend><div id="customer-slots" class="slots"></div></fieldset>
+              <label>Tình trạng thú cưng<textarea name="petCondition" rows="3" maxlength="1000" placeholder="Mô tả tình trạng hoặc nhu cầu chăm sóc" required></textarea></label>
+              <button id="customer-book-button" disabled>Đăng ký lịch khám</button>
+            </form>
+            <h3>Lịch hẹn của tôi</h3>
+            <div id="customer-calendar" class="records"></div>
+          </section>
+          <section id="customer-invoices" class="card customer-detail-section" hidden>
+            <h2>Hóa đơn của tôi</h2>
+            <div id="customer-invoice-list" class="records"></div>
+          </section>
+        </div>
+      </div>
     </div>
-    <p id="customer-notice" role="status" aria-live="polite" hidden></p>
-    <details id="customer-add-pet" class="card">
-      <summary>Thêm thú cưng</summary>
-      <form id="customer-pet-add" class="card">
-        <label>Tên thú cưng<input name="name" maxlength="120" required></label>
-        <div class="split">
-          <label>Ngày sinh<input name="birthDate" type="date" required></label>
-          <label>Loài<select name="typeId" required></select></label>
-        </div>
-        <button id="customer-save-pet" disabled>Lưu thú cưng</button>
-      </form>
-    </details>
-    <div id="customer-pets" class="customer-pets"></div>
-    <section id="customer-appointments" class="card" hidden>
-      <h2 id="customer-calendar-title">Lịch khám</h2>
-      <form id="customer-booking" class="card">
-        <h3>Đăng ký lịch khám</h3>
-        <p class="booking-hint">Chọn dịch vụ và khung giờ bạn có thể đến. Theo dõi xác nhận ở mục Lịch hẹn của tôi.</p>
-        <div class="split">
-          <label>Họ và tên chủ nuôi<input name="ownerName" autocomplete="name" maxlength="120" required></label>
-          <label>Số điện thoại liên hệ<input name="contactPhone" type="tel" autocomplete="tel" maxlength="32" required></label>
-        </div>
-        <div class="split">
-          <label>Giống vật nuôi<input name="petBreed" placeholder="Ví dụ poodle, mèo ta" maxlength="120" required></label>
-          <label>Chuyên khoa hoặc dịch vụ<select name="specialty" required>
-            <option value="">Chọn dịch vụ</option>
-            <option>Phẫu thuật</option><option>Làm đẹp</option><option>Dịch vụ khác</option>
-          </select></label>
-        </div>
-        <div class="split">
-          <label>Bác sĩ<select name="vetId" required></select></label>
-          <label>Ngày bạn đến<input name="date" type="date" required></label>
-        </div>
-        <button type="button" id="customer-load-slots" class="secondary">Xem khung giờ</button>
-        <fieldset id="customer-slot-field" hidden><legend>Khung giờ</legend><div id="customer-slots" class="slots"></div></fieldset>
-        <label>Tình trạng thú cưng<textarea name="petCondition" rows="3" maxlength="1000" placeholder="Mô tả tình trạng hoặc nhu cầu chăm sóc" required></textarea></label>
-        <button id="customer-book-button" disabled>Đăng ký lịch khám</button>
-      </form>
-      <h3>Lịch hẹn của tôi</h3>
-      <div id="customer-calendar" class="records"></div>
-    </section>
-    <section id="customer-invoices" class="card" hidden>
-      <h2>Hóa đơn của tôi</h2>
-      <div id="customer-invoice-list" class="records"></div>
-    </section>
   </main>
-  <main id="shop-status" class="customer-screen" hidden>
-    <section class="card">
-      <h1>Shop đang chờ duyệt</h1>
-      <p>Yêu cầu đã được gửi tới quản trị phòng khám. Đăng nhập lại sau khi shop được duyệt để sử dụng khu vực quản lý.</p>
-      <p id="shop-status-notice" role="status" hidden></p>
-    </section>
-  </main>
-  <div id="dashboard" class="layout" hidden>
-    <nav aria-label="Điều hướng chính">
-      <a href="#home">Tổng quan</a>
-      <a href="#owners">Chủ nuôi</a>
-      <a href="#vets">Bác sĩ</a>
-      <a href="#pets">Hồ sơ thú cưng</a>
-      <a href="#visits">Lượt khám</a>
-      <a href="#appointments">Lịch hẹn</a>
-      <a href="#billing">Hóa đơn</a>
-      <a id="shop-review-link" href="#shop-review" hidden>Duyệt shop</a>
-    </nav>
-    <main>
-      <p id="notice" role="status" aria-live="polite" hidden></p>
-      <section id="shop-review" class="panel" hidden>
-        <h1>Đăng ký shop</h1>
-        <p>Chỉ duyệt tài khoản được phép quản lý dữ liệu của phòng khám này.</p>
-        <div id="shop-list" class="records"></div>
-      </section>
-      <section id="home" class="panel">
+  <div id="dashboard" class="customer-app-shell shop-dashboard-shell" hidden>
+    <aside class="customer-sidebar shop-sidebar" aria-label="Điều hướng phòng khám">
+      <a class="customer-side-brand" href="#home">
+        <img src="/petclinic-logo.png" alt="" width="42" height="42">
+        <span>PetClinic<small>Quản lý phòng khám</small></span>
+      </a>
+      <div class="customer-sidebar-account">
+        <div class="customer-sidebar-identity">
+          <span id="shop-sidebar-avatar" class="customer-sidebar-avatar" aria-hidden="true">P</span>
+          <span class="customer-sidebar-account-details">
+            <span>Phòng khám</span>
+            <strong id="shop-sidebar-name"></strong>
+          </span>
+        </div>
+        <button type="submit" form="logout-form" class="customer-sidebar-logout">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3m9-8h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"/></svg>
+          Đăng xuất
+        </button>
+      </div>
+      <nav class="customer-side-nav shop-side-nav" aria-label="Khu vực quản lý">
+        <a href="#home" aria-current="page">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/></svg><span>Tổng quan</span>
+        </a>
+        <a href="#owners">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1.5A5.5 5.5 0 0 1 8 13h2a5.5 5.5 0 0 1 5.5 5.5V20M16 4.8a3.5 3.5 0 0 1 0 6.4m2 2.1a5.4 5.4 0 0 1 3.5 5.2V20"/></svg><span>Chủ nuôi</span>
+        </a>
+        <a href="#vets">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3v5a4 4 0 0 0 8 0V3M5 3h4m4 0h4m-6 9v3a5 5 0 0 0 10 0v-2m-2-2v4m-2-2h4"/></svg><span>Bác sĩ</span>
+        </a>
+        <a href="#pets">
+          <svg class="paw-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6.3" cy="8" r="2.1"/><circle cx="11" cy="5.6" r="2.1"/><circle cx="16.7" cy="7" r="2.1"/><circle cx="20" cy="11.5" r="1.8"/><path d="M12.4 11.7c-2.2 0-5.7 3.2-5.7 6.1 0 1.5 1.1 2.4 2.5 2.1 1.2-.3 1.8-1 3.2-1s2 .7 3.2 1c1.4.3 2.5-.6 2.5-2.1 0-2.9-3.5-6.1-5.7-6.1Z"/></svg><span>Hồ sơ thú cưng</span>
+        </a>
+        <a href="#visits">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM12 7v7m-3.5-3.5h7"/></svg><span>Lượt khám</span>
+        </a>
+        <a href="#appointments">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h3m-3 3h7"/></svg><span>Lịch hẹn</span>
+        </a>
+        <a href="#billing">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-1.7L12 21l-3-1.7L6 21zM9 8h6m-6 4h6m-6 4h3"/></svg><span>Hóa đơn</span>
+        </a>
+      </nav>
+      <div class="customer-sidebar-help">
+        <span>CHĂM SÓC &amp; HỖ TRỢ</span>
+        <a href="tel:0376946462"><b>☎</b><span>Hotline tư vấn<small>0376946462</small></span></a>
+      </div>
+    </aside>
+    <main class="customer-workspace shop-dashboard-workspace">
+      <div class="customer-content shop-dashboard-content">
+        <p id="notice" role="status" aria-live="polite" hidden></p>
+        <section id="home" class="panel">
+        <header class="customer-overview-heading shop-overview-heading">
+          <span class="customer-eyebrow">TỔNG QUAN</span>
+          <h1 id="shop-welcome-title">Chào mừng trở lại</h1>
+          <p>Quản lý hồ sơ, lịch khám và hóa đơn của phòng khám.</p>
+        </header>
         <div class="intro">
           <div>
             <h1>Quản lý phòng khám</h1>
@@ -273,8 +586,26 @@
         <div id="visit-result" class="card" hidden></div>
       </section>
       <section id="vets" class="panel" hidden>
-        <h1>Bác sĩ</h1>
-        <div id="vet-list" class="records"></div>
+        <header class="vet-panel-heading">
+          <div>
+            <span class="customer-eyebrow">ĐỘI NGŨ CHUYÊN MÔN</span>
+            <h1>Bác sĩ</h1>
+            <p>Thêm hoặc cập nhật bác sĩ; thay đổi sẽ hiển thị trong danh sách đặt lịch.</p>
+          </div>
+          <button id="vet-add-toggle" type="button">＋ Thêm bác sĩ</button>
+        </header>
+        <form id="vet-form" class="card vet-form" hidden>
+          <h2 id="vet-form-title">Thêm bác sĩ</h2>
+          <div class="split">
+            <label>Họ và tên<input name="name" maxlength="120" autocomplete="name" required></label>
+            <label>Chuyên khoa<input name="specialties" maxlength="500" placeholder="Ví dụ: Nội khoa, Da liễu" required></label>
+          </div>
+          <div class="vet-form-actions">
+            <button id="vet-submit">Lưu bác sĩ</button>
+            <button id="vet-cancel" class="secondary" type="button">Hủy</button>
+          </div>
+        </form>
+        <div id="vet-list" class="vet-card-grid"></div>
       </section>
       <section id="pets" class="panel" hidden>
         <h1>Hồ sơ thú cưng</h1>
@@ -377,6 +708,7 @@
           <button class="secondary">Tra cứu hóa đơn</button>
         </form>
       </section>
+      </div>
     </main>
   </div>
 </body>

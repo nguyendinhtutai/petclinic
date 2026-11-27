@@ -5,6 +5,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +37,7 @@ class CustomersTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate database;
 
     @Test
     void findsSeedAndReportsMissingAndUnauthorized() throws Exception {
@@ -47,6 +49,18 @@ class CustomersTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("NOT_FOUND"));
         mvc.perform(get("/api/pets/id/1")).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void registersShopsAsApprovedImmediately() throws Exception {
+        mvc.perform(post("/api/internal/clinic-accounts/SHOP").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"username":"newshop","passwordHash":"password-hash","displayName":"New Shop"}
+                            """))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/internal/clinic-accounts/SHOP/newshop").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true));
     }
 
     @Test
@@ -68,5 +82,79 @@ class CustomersTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void createsGoogleAccountsAndRequiresProfileForFirstSignIn() throws Exception {
+        var incomplete = """
+                {"subject":"google-subject-1","email":"first@gmail.com"}
+                """;
+        mvc.perform(post("/api/internal/clinic-accounts/google/sign-in").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(incomplete))
+                .andExpect(status().is(428)).andExpect(jsonPath("$.error").value("PROFILE_REQUIRED"));
+
+        var profile = """
+                {"subject":"google-subject-1","email":"first@gmail.com","displayName":"Google Customer",
+                 "phone":"0900000000","address":"Hà Nội"}
+                """;
+        var created = mvc.perform(post("/api/internal/clinic-accounts/google/sign-in").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(profile))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value("first@gmail.com"))
+                .andExpect(jsonPath("$.ownerId").isNumber()).andReturn();
+        String username = json.readTree(created.getResponse().getContentAsByteArray()).get("username").asText();
+
+        mvc.perform(post("/api/internal/clinic-accounts/google/sign-in").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(incomplete))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.username").value(username));
+    }
+
+    @Test
+    void linksGoogleToLegacyCustomerWithoutReplacingTheirPassword() throws Exception {
+        long ownerId = database.queryForObject(
+                "INSERT INTO owners (name, phone, address) VALUES (?, ?, ?) RETURNING id",
+                Long.class, "Legacy Customer", "0900000002", "Hà Nội");
+        database.update("""
+                INSERT INTO clinic_accounts (role, username, password_hash, display_name, owner_id, approved)
+                VALUES ('CUSTOMER', 'legacycustomer', 'old-hash', 'Legacy Customer', ?, true)
+                """, ownerId);
+
+        mvc.perform(post("/api/internal/clinic-accounts/google/link").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"username":"legacycustomer","passwordHash":"replacement-hash","ownerId":%d,
+                             "email":"legacy@gmail.com","subject":"legacy-google-subject",
+                             "displayName":"Legacy Customer"}
+                            """.formatted(ownerId)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value("legacy@gmail.com"))
+                .andExpect(jsonPath("$.googleSubject").value("legacy-google-subject"))
+                .andExpect(jsonPath("$.passwordHash").value("old-hash"));
+    }
+
+    @Test
+    void passwordResetTokensExpireAndCanOnlyBeUsedOnce() throws Exception {
+        mvc.perform(post("/api/internal/clinic-accounts/CUSTOMER").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"username":"resetuser","passwordHash":"old-hash","displayName":"Reset User",
+                             "email":"reset@gmail.com","phone":"0900000001","address":"Hà Nội"}
+                            """))
+                .andExpect(status().isCreated());
+
+        String tokenHash = "a".repeat(64);
+        mvc.perform(post("/api/internal/clinic-accounts/password-reset/issue").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"email":"reset@gmail.com","tokenHash":"%s"}
+                            """.formatted(tokenHash)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value("reset@gmail.com"));
+
+        var completion = """
+                {"tokenHash":"%s","passwordHash":"new-hash"}
+                """.formatted(tokenHash);
+        mvc.perform(post("/api/internal/clinic-accounts/password-reset/complete").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/internal/clinic-accounts/CUSTOMER/resetuser").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.passwordHash").value("new-hash"));
+        mvc.perform(post("/api/internal/clinic-accounts/password-reset/complete").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -155,6 +155,15 @@ class GatewayController {
         return ResponseEntity.status(HttpStatus.CREATED).body(new PublicPet(json.readValue(result.getBody(), Pet.class)));
     }
 
+    @GetMapping(value = "/api/customer/pets/{code}/qr", produces = MediaType.IMAGE_PNG_VALUE)
+    ResponseEntity<byte[]> customerPetQr(@PathVariable String code, HttpServletRequest request) {
+        var pet = ownedPet(code, request);
+        var result = customers.call(true, () -> upstream.exchange(customers.base,
+                "/api/pets/" + pet.petCode() + "/qr", HttpMethod.GET, null, null));
+        return ResponseEntity.status(result.getStatusCode()).contentType(MediaType.IMAGE_PNG)
+                .header("Cache-Control", "no-store").body(result.getBody());
+    }
+
     @GetMapping("/api/customer/pets/{code}/appointments")
     List<CustomerAppointment> customerAppointments(@PathVariable String code, HttpServletRequest request) {
         var pet = ownedPet(code, request);
