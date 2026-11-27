@@ -26,7 +26,7 @@ class GatewayTest {
     @BeforeEach
     void setUp() {
         var gateway = new GatewayController(upstream, "http://customers", "http://vets", "http://visits",
-                "http://appointments", "http://billing");
+                "http://appointments", "http://billing", new ObjectMapper().findAndRegisterModules());
         var login = new ClinicLogin("nhanvien", TEST_PASSWORD_HASH, "khachhang", TEST_PASSWORD_HASH, 2,
                 upstream, new ObjectMapper(), "http://customers");
         mvc = MockMvcBuilders.standaloneSetup(gateway, new PublicPage(), login)
@@ -126,6 +126,18 @@ class GatewayTest {
         mvc.perform(get("/api/customer/pets/PET-000001/appointments").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].status").value("BOOKED"));
         mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/customer/pets/PET-000009/invoices").session(session)).andExpect(status().isNotFound());
+        var csrf = new ObjectMapper().readTree(signedIn.getResponse().getContentAsString()).get("csrfToken").asText();
+        mvc.perform(post("/api/customer/pets/PET-000009/appointments").session(session).header("X-CSRF-Token", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"vetId\":1,\"startTime\":\"2026-11-26T14:00:00+07:00\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/customer/pets/PET-000001/appointments").session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"vetId\":1,\"startTime\":\"2026-11-26T14:00:00+07:00\"}"))
+                .andExpect(status().isForbidden());
+        verify(upstream, never()).exchange(eq("http://appointments"), eq("/api/appointments"),
+                eq(HttpMethod.POST), anyString(), any(byte[].class));
         verify(upstream, never()).get("http://appointments", "/api/appointments?petId=9", GatewayController.Appointment[].class);
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(credentials.replace("CUSTOMER", "SHOP"))).andExpect(status().isUnauthorized());

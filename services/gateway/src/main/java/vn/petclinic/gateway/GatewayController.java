@@ -1,11 +1,16 @@
 package vn.petclinic.gateway;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
@@ -19,6 +24,8 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +36,9 @@ class GatewayController {
     record Owner(long id, String name, String phone, String address) {}
     record Visit(long id, long petId, LocalDate visitDate, String description) {}
     record Appointment(long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status) {}
+    record BookingRequest(@NotNull @Positive Long vetId, @NotNull OffsetDateTime startTime) {}
+    record Booking(long petId, long vetId, OffsetDateTime startTime) {}
+    record Health(String status) {}
     record CustomerAppointment(OffsetDateTime startTime, OffsetDateTime endTime, String status) {
         CustomerAppointment(Appointment appointment) {
             this(appointment.startTime(), appointment.endTime(), appointment.status());
@@ -49,19 +59,24 @@ class GatewayController {
     private final Destination customers;
     private final Destination visits;
     private final Destination appointments;
+    private final Destination billing;
+    private final Destination vets;
+    private final ObjectMapper json;
 
     GatewayController(Upstream upstream, @Value("${clinic.customers-url}") String customers,
                       @Value("${clinic.vets-url}") String vets, @Value("${clinic.visits-url}") String visits,
                       @Value("${clinic.appointments-url}") String appointments,
-                      @Value("${clinic.billing-url}") String billing) {
+                      @Value("${clinic.billing-url}") String billing, ObjectMapper json) {
         this.upstream = upstream;
+        this.json = json;
         this.customers = new Destination("customers", customers);
         this.visits = new Destination("visits", visits);
         this.appointments = new Destination("appointments", appointments);
-        var billingDestination = new Destination("billing", billing);
+        this.billing = new Destination("billing", billing);
+        this.vets = new Destination("vets", vets);
         routes = Map.of("owners", this.customers, "pets", this.customers, "visits", this.visits,
-                "vets", new Destination("vets", vets), "appointments", this.appointments,
-                "prices", billingDestination, "invoices", billingDestination);
+                "vets", this.vets, "appointments", this.appointments,
+                "prices", this.billing, "invoices", this.billing);
     }
 
     @RequestMapping(path = {"/api/{resource:owners|pets|vets|visits|appointments|prices|invoices}",
@@ -107,12 +122,71 @@ class GatewayController {
 
     @GetMapping("/api/customer/pets/{code}/appointments")
     List<CustomerAppointment> customerAppointments(@PathVariable String code, HttpServletRequest request) {
-        long ownerId = customerOwner(request);
-        var pet = findPet(code);
-        if (pet.ownerId() != ownerId) throw ApiException.missing("Không tìm thấy thú cưng trong tài khoản.");
+        var pet = ownedPet(code, request);
         var items = appointments.call(true, () -> upstream.get(appointments.base,
                 "/api/appointments?petId=" + pet.id(), Appointment[].class));
         return Arrays.stream(items).filter(item -> item.petId() == pet.id()).map(CustomerAppointment::new).toList();
+    }
+
+    @GetMapping("/api/customer/vets")
+    JsonNode customerVets(HttpServletRequest request) {
+        customerOwner(request);
+        return vets.call(true, () -> upstream.get(vets.base, "/api/vets", JsonNode.class));
+    }
+
+    @GetMapping("/api/customer/pets/{code}/appointments/available")
+    JsonNode customerSlots(@PathVariable String code, @RequestParam @Positive long vetId,
+                           @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                           HttpServletRequest request) {
+        var pet = ownedPet(code, request);
+        String path = "/api/appointments/available?petId=" + pet.id() + "&vetId=" + vetId + "&date=" + date;
+        return appointments.call(true, () -> upstream.get(appointments.base, path, JsonNode.class));
+    }
+
+    @PostMapping("/api/customer/pets/{code}/appointments")
+    ResponseEntity<byte[]> customerBooking(@PathVariable String code, @Valid @RequestBody BookingRequest input,
+                                           HttpServletRequest request) throws IOException {
+        var pet = ownedPet(code, request);
+        var payload = json.writeValueAsBytes(new Booking(pet.id(), input.vetId(), input.startTime()));
+        return appointments.call(false, () -> upstream.exchange(appointments.base, "/api/appointments",
+                HttpMethod.POST, MediaType.APPLICATION_JSON_VALUE, payload));
+    }
+
+    @GetMapping("/api/customer/pets/{code}/invoices")
+    JsonNode customerInvoices(@PathVariable String code, HttpServletRequest request) {
+        var pet = ownedPet(code, request);
+        return billing.call(true, () -> upstream.get(billing.base, "/api/invoices?petId=" + pet.id(), JsonNode.class));
+    }
+
+    @GetMapping("/api/system/health/{cloud}")
+    Health cloudHealth(@PathVariable String cloud) {
+        try {
+            return switch (cloud) {
+                case "aws" -> serviceHealth(customers) && serviceHealth(billing) ? new Health("UP") : new Health("DOWN");
+                case "gcp" -> {
+                    var vetList = upstream.get(vets.base, "/api/vets", JsonNode.class);
+                    var visitList = upstream.get(visits.base, "/api/visits?petId=1", JsonNode.class);
+                    var appointmentList = upstream.get(appointments.base,
+                            "/api/appointments?petId=1", JsonNode.class);
+                    yield new Health(vetList.isArray() && visitList.isArray() && appointmentList.isArray() ? "UP" : "DOWN");
+                }
+                default -> throw ApiException.missing("Không tìm thấy nền tảng.");
+            };
+        } catch (ApiException error) {
+            if (error.status == 404) throw error;
+            return new Health("DOWN");
+        }
+    }
+
+    private boolean serviceHealth(Destination service) {
+        return "UP".equals(upstream.get(service.base, "/actuator/health", Health.class).status());
+    }
+
+    private Pet ownedPet(String code, HttpServletRequest request) {
+        long ownerId = customerOwner(request);
+        var pet = findPet(code);
+        if (pet.ownerId() != ownerId) throw ApiException.missing("Không tìm thấy thú cưng trong tài khoản.");
+        return pet;
     }
 
     private long customerOwner(HttpServletRequest request) {
