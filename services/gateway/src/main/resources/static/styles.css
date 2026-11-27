@@ -73,6 +73,10 @@ h2 { font-size: 1.2rem; margin-bottom: .65rem; }
 .customer-screen { max-width: 1020px; margin: 0 auto; }
 .customer-heading p { color: var(--muted); }
 .customer-pets { display: grid; gap: .65rem; }
+.booking-hint { margin: 0; color: var(--muted); }
+.booking-details { display: grid; grid-template-columns: minmax(0, auto) 1fr; gap: .25rem .75rem; flex: 1 0 100%; margin: .25rem 0; }
+.booking-details dt { color: var(--muted); }
+.booking-details dd { margin: 0; overflow-wrap: anywhere; }
 .layout { display: grid; grid-template-columns: 212px minmax(0, 1fr); max-width: 1440px; min-height: calc(100vh - 76px); margin: auto; }
 nav { padding: 2rem 1.1rem 2rem .75rem; display: flex; flex-direction: column; gap: .4rem; border-right: 1px solid var(--line); }
 nav a { color: var(--muted); text-decoration: none; padding: .72rem .95rem; border-radius: 10px; border: 1px solid transparent; font-weight: 650; }

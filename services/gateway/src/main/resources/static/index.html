@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
-  <link rel="stylesheet" href="/styles.css?v=clinic-workflows">
-  <script type="module" src="/app.js?v=customer-pet-booking"></script>
+  <link rel="stylesheet" href="/styles.css?v=booking-details">
+  <script type="module" src="/app.js?v=booking-details"></script>
 </head>
 <body>
   <header class="top">
@@ -35,6 +35,7 @@
             <button type="button" data-login-role="CUSTOMER">Đặt lịch khám <span aria-hidden="true">→</span></button>
             <button type="button" class="secondary" data-login-role="SHOP">Đăng nhập shop</button>
           </div>
+          <p>Hotline <a href="tel:0376946462">0376946462</a></p>
           <p id="store-notice" role="status" class="warning" hidden></p>
         </div>
       </div>
@@ -81,6 +82,7 @@
     <div class="customer-heading">
       <h1>Thú cưng của tôi</h1>
       <p>Đặt lịch và xem lịch hẹn, hóa đơn theo từng thú cưng.</p>
+      <p>Đặt lịch qua điện thoại <a href="tel:0376946462">0376946462</a></p>
     </div>
     <p id="customer-notice" role="status" aria-live="polite" hidden></p>
     <details id="customer-add-pet" class="card">
@@ -98,14 +100,27 @@
     <section id="customer-appointments" class="card" hidden>
       <h2 id="customer-calendar-title">Lịch khám</h2>
       <form id="customer-booking" class="card">
-        <h3>Đặt lịch khám</h3>
+        <h3>Đăng ký lịch khám</h3>
+        <p class="booking-hint">Chọn dịch vụ và khung giờ bạn có thể đến. Theo dõi xác nhận ở mục Lịch hẹn của tôi.</p>
+        <div class="split">
+          <label>Họ và tên chủ nuôi<input name="ownerName" autocomplete="name" maxlength="120" required></label>
+          <label>Số điện thoại liên hệ<input name="contactPhone" type="tel" autocomplete="tel" maxlength="32" required></label>
+        </div>
+        <div class="split">
+          <label>Giống vật nuôi<input name="petBreed" placeholder="Ví dụ poodle, mèo ta" maxlength="120" required></label>
+          <label>Chuyên khoa hoặc dịch vụ<select name="specialty" required>
+            <option value="">Chọn dịch vụ</option>
+            <option>Phẫu thuật</option><option>Làm đẹp</option><option>Dịch vụ khác</option>
+          </select></label>
+        </div>
         <div class="split">
           <label>Bác sĩ<select name="vetId" required></select></label>
-          <label>Ngày khám<input name="date" type="date" required></label>
+          <label>Ngày bạn đến<input name="date" type="date" required></label>
         </div>
         <button type="button" id="customer-load-slots" class="secondary">Xem khung giờ</button>
         <fieldset id="customer-slot-field" hidden><legend>Khung giờ</legend><div id="customer-slots" class="slots"></div></fieldset>
-        <button id="customer-book-button" disabled>Đặt lịch</button>
+        <label>Tình trạng thú cưng<textarea name="petCondition" rows="3" maxlength="1000" placeholder="Mô tả tình trạng hoặc nhu cầu chăm sóc" required></textarea></label>
+        <button id="customer-book-button" disabled>Đăng ký lịch khám</button>
       </form>
       <h3>Lịch hẹn của tôi</h3>
       <div id="customer-calendar" class="records"></div>

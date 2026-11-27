@@ -18,6 +18,7 @@ let petVersion = 0;
 let appointmentVersion = 0;
 let invoiceVersion = 0;
 let customerPet;
+let customerVets = [];
 let appointmentNames = { pets: new Map(), vets: new Map() };
 let qrUrl;
 let selectionVersion = 0;
@@ -271,6 +272,7 @@ async function appointmentHistory() {
       element("span", (appointmentNames.pets.get(booking.petId) ?? "Thú cưng #" + booking.petId) + " · "
         + (appointmentNames.vets.get(booking.vetId) ?? "Bác sĩ #" + booking.vetId)),
       element("span", statuses[booking.status], "state")];
+    if (booking.details) entry.push(bookingDetails(booking.details));
     const update = (status, label, result) => action(label, async () => {
       if (status === "CANCELLED" && !window.confirm("Hủy lịch hẹn này?")) return;
       await api("/appointments/" + booking.id, { method: "PATCH", body: { status } });
@@ -480,6 +482,23 @@ function resetCustomerSlots() {
   $("#customer-book-button").disabled = true;
 }
 
+function selectCustomerVets() {
+  const booking = form("customer-booking");
+  const vets = booking.elements.specialty.value === "Phẫu thuật"
+    ? customerVets.filter((vet) => vet.specialties.includes("Ngoại khoa"))
+    : customerVets;
+  options(booking.elements.vetId, vets, (vet) => vet.name);
+}
+
+function bookingDetails(details) {
+  const data = element("dl", undefined, "booking-details");
+  for (const [label, value] of [["Dịch vụ", details.specialty], ["Chủ nuôi", details.ownerName],
+    ["Số điện thoại", details.contactPhone], ["Giống vật nuôi", details.petBreed], ["Tình trạng", details.petCondition]]) {
+    data.append(element("dt", label), element("dd", value));
+  }
+  return data;
+}
+
 async function customerHistory() {
   const pet = customerPet;
   const path = customerPath() + "/appointments";
@@ -488,6 +507,7 @@ async function customerHistory() {
   records($("#customer-calendar"), appointments, (item) => {
     const row = [element("strong", dateTime.format(new Date(item.startTime))),
       element("span", statuses[item.status] ?? item.status, "state")];
+    if (item.details) row.push(bookingDetails(item.details));
     if (item.status === "BOOKED" || item.status === "CONFIRMED") {
       row.push(action("Hủy lịch", async () => {
         if (!window.confirm("Hủy lịch khám của " + pet.name + "?")) return;
@@ -510,7 +530,10 @@ async function showCustomerPet(pet) {
   resetCustomerSlots();
   const path = customerPath();
   const booking = form("customer-booking");
-  options(booking.elements.vetId, [], (vet) => vet.name);
+  booking.elements.petBreed.value = "";
+  booking.elements.petCondition.value = "";
+  booking.elements.date.min = today();
+  selectCustomerVets();
   booking.elements.date.value = today();
   $("#customer-calendar-title").textContent = pet.name + " · " + pet.petCode;
   $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
@@ -519,7 +542,10 @@ async function showCustomerPet(pet) {
   $("#customer-invoices").hidden = false;
   await Promise.all([
     api("/customer/vets").then((vets) => {
-      if (pet === customerPet) options(booking.elements.vetId, vets, (vet) => vet.name);
+      if (pet === customerPet) {
+        customerVets = vets;
+        selectCustomerVets();
+      }
     }),
     customerHistory().catch((error) => {
       if (pet === customerPet) $("#customer-calendar").textContent = error.message;
@@ -534,13 +560,19 @@ async function showCustomerPet(pet) {
 
 async function customerSlots() {
   const booking = form("customer-booking");
-  if (!booking.reportValidity()) return;
+  for (const field of ["specialty", "vetId", "date"]) {
+    if (!booking.elements[field].reportValidity()) return;
+  }
   resetCustomerSlots();
   const pending = calendarVersion;
   const params = new URLSearchParams({ vetId: value(booking, "vetId"), date: value(booking, "date") });
   const available = await api(customerPath() + "/appointments/available?" + params);
   if (pending === calendarVersion) {
-    renderSlots(available, $("#customer-slots"), $("#customer-slot-field"), $("#customer-book-button"));
+    const upcoming = available.filter((slot) => new Date(slot.startTime).getTime() > Date.now());
+    const target = $("#customer-slots");
+    const field = $("#customer-slot-field");
+    renderSlots(upcoming, target, field, $("#customer-book-button"));
+    if (!upcoming.some((slot) => slot.available)) target.append(element("p", "Ngày này không còn khung giờ trống."));
   }
 }
 
@@ -591,7 +623,9 @@ async function enterDashboard(identity) {
   $(".brand").href = dashboard.hidden ? "#" : "#home";
   form("logout-form").hidden = false;
   $("#staff-name").textContent = identity.username;
-  if (!customerScreen.hidden) await run(() => Promise.all([loadCustomerPetTypes(), loadCustomerPets()]));
+  if (!customerScreen.hidden) await run(() => Promise.all([
+    loadCustomerPetTypes(), loadCustomerPets(), loadCustomerContact()
+  ]));
   if (!dashboard.hidden) await navigate();
 }
 
@@ -753,18 +787,30 @@ onSubmit("customer-pet-add", async (target) => {
   }
 });
 form("customer-booking").addEventListener("change", (event) => {
-  if (event.target.name !== "startTime") resetCustomerSlots();
+  if (event.target.name === "specialty") selectCustomerVets();
+  if (["specialty", "vetId", "date"].includes(event.target.name)) resetCustomerSlots();
 });
+
+async function loadCustomerContact() {
+  const contact = await api("/customer/contact");
+  const booking = form("customer-booking");
+  if (!booking.elements.ownerName.value) booking.elements.ownerName.value = contact.name;
+  if (!booking.elements.contactPhone.value) booking.elements.contactPhone.value = contact.phone;
+}
+
 onSubmit("customer-booking", async (target) => {
   const startTime = value(target, "startTime");
   if (!startTime) return;
   const pet = customerPet;
   try {
+    const details = Object.fromEntries(["ownerName", "contactPhone", "petBreed", "specialty", "petCondition"]
+      .map((field) => [field, value(target, field).trim()]));
     await api(customerPath() + "/appointments", {
-      method: "POST", body: { vetId: Number(value(target, "vetId")), startTime }
+      method: "POST", body: { vetId: Number(value(target, "vetId")), startTime, details }
     });
     message("Đã đặt lịch thành công. Phòng khám sẽ xác nhận lịch hẹn.");
     if (pet === customerPet) {
+      target.elements.petCondition.value = "";
       resetCustomerSlots();
       await Promise.allSettled([customerSlots(), customerHistory()]);
     }

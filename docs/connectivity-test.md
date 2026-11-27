@@ -25,4 +25,6 @@ bash tests/smoke-test.sh
 
 Hóa đơn mới ghi lại ID thú cưng trên AWS. Khi lọc hóa đơn cũ chưa có ID thú cưng, Billing đối chiếu mã lượt khám với GCP.
 
+Form người dùng điền sẵn tên và số liên hệ từ hồ sơ. Khách chọn Phẫu thuật, Làm đẹp hoặc Dịch vụ khác, rồi nhập giống và tình trạng thú cưng. Phẫu thuật chỉ hiện bác sĩ Ngoại khoa. Sau khi đăng ký, đối chiếu thông tin trong lịch của người dùng và trang lịch hẹn của shop. Các lịch đã tạo trước bản cập nhật vẫn hiển thị bình thường.
+
 Để thử gián đoạn local, dừng riêng service visits bằng `docker compose stop visits`, đặt `EXPECT_VISITS_AVAILABLE=false` khi chạy smoke rồi khởi động visits bằng `docker compose start visits`. Khi dùng CLI, thêm cùng `-f` và `--env-file` như khi khởi chạy. Khi breaker đã mở thì chờ khoảng 15 giây trước khi kiểm tra phục hồi. Dùng cùng URL web để kiểm tra hồ sơ công khai từ mã QR sau khi luồng liên cloud phục hồi. Ghi thời điểm và kết quả vào `docs/evidence/`.

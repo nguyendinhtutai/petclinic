@@ -1,4 +1,4 @@
-File mới (160)
+File mới (161)
 .gitattributes
 .github/pull_request_template.md
 docs/api-contract.md
@@ -54,6 +54,7 @@ services/appointments/src/main/java/vn/petclinic/appointments/Upstream.java
 services/appointments/src/main/resources/application.yml
 services/appointments/src/main/resources/db/migration/V1__appointments.sql
 services/appointments/src/main/resources/db/migration/V2__confirmed_appointments.sql
+services/appointments/src/main/resources/db/migration/V3__booking_details.sql
 services/appointments/src/test/java/vn/petclinic/appointments/AppointmentTest.java
 services/billing/.dockerignore
 services/billing/.mvn/wrapper/maven-wrapper.properties

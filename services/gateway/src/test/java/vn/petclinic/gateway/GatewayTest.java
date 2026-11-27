@@ -118,8 +118,8 @@ class GatewayTest {
         var start = OffsetDateTime.parse("2026-11-26T14:00:00+07:00");
         when(upstream.get("http://appointments", "/api/appointments?petId=1", GatewayController.Appointment[].class))
                 .thenReturn(new GatewayController.Appointment[]{
-                        new GatewayController.Appointment(11, 1, start, start.plusMinutes(30), "BOOKED"),
-                        new GatewayController.Appointment(99, 9, start, start.plusMinutes(30), "CANCELLED")});
+                        new GatewayController.Appointment(11, 1, start, start.plusMinutes(30), "BOOKED", null),
+                        new GatewayController.Appointment(99, 9, start, start.plusMinutes(30), "CANCELLED", null)});
 
         mvc.perform(get("/api/customer/pets?ownerId=3").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].petCode").value("PET-000001"));

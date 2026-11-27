@@ -17,6 +17,7 @@ import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -42,14 +43,18 @@ class GatewayController {
     record PetInput(@NotBlank @Size(max = 120) String name, @NotNull @PastOrPresent LocalDate birthDate,
                     @NotNull @Positive Long typeId) {}
     record NewPet(String name, LocalDate birthDate, long typeId, long ownerId) {}
-    record Appointment(long id, long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status) {}
+    record CustomerContact(String name, String phone) {}
+    record BookingDetails(String ownerName, String contactPhone, String petBreed, String specialty, String petCondition) {}
+    record Appointment(long id, long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status,
+                       BookingDetails details) {}
     record StatusChange(String status) {}
-    record BookingRequest(@NotNull @Positive Long vetId, @NotNull OffsetDateTime startTime) {}
-    record Booking(long petId, long vetId, OffsetDateTime startTime) {}
+    record BookingRequest(@NotNull @Positive Long vetId, @NotNull OffsetDateTime startTime, BookingDetails details) {}
+    record Booking(long petId, long vetId, OffsetDateTime startTime, BookingDetails details) {}
     record Health(String status) {}
-    record CustomerAppointment(long id, OffsetDateTime startTime, OffsetDateTime endTime, String status) {
+    record CustomerAppointment(long id, OffsetDateTime startTime, OffsetDateTime endTime, String status,
+                               BookingDetails details) {
         CustomerAppointment(Appointment appointment) {
-            this(appointment.id(), appointment.startTime(), appointment.endTime(), appointment.status());
+            this(appointment.id(), appointment.startTime(), appointment.endTime(), appointment.status(), appointment.details());
         }
     }
     record PublicPet(String petCode, String name, LocalDate birthDate, long typeId) {
@@ -134,6 +139,13 @@ class GatewayController {
         return customers.call(true, () -> upstream.get(customers.base, "/api/pets/types", PetType[].class));
     }
 
+    @GetMapping("/api/customer/contact")
+    CustomerContact customerContact(HttpServletRequest request) {
+        long id = customerOwner(request);
+        var owner = customers.call(true, () -> upstream.get(customers.base, "/api/owners/" + id, Owner.class));
+        return new CustomerContact(owner.name(), owner.phone());
+    }
+
     @PostMapping("/api/customer/pets")
     ResponseEntity<?> createCustomerPet(@Valid @RequestBody PetInput input, HttpServletRequest request) throws IOException {
         long ownerId = customerOwner(request);
@@ -168,8 +180,10 @@ class GatewayController {
     ResponseEntity<byte[]> customerBooking(@PathVariable String code, @Valid @RequestBody BookingRequest input,
                                            HttpServletRequest request) throws IOException {
         var pet = ownedPet(code, request);
+        if (!input.startTime().toInstant().isAfter(Instant.now()))
+            throw ApiException.invalid("Vui lòng chọn khung giờ chưa qua.");
         return write(appointments, "/api/appointments", HttpMethod.POST,
-                new Booking(pet.id(), input.vetId(), input.startTime()));
+                new Booking(pet.id(), input.vetId(), input.startTime(), input.details()));
     }
 
     @PatchMapping("/api/customer/pets/{code}/appointments/{id}")
