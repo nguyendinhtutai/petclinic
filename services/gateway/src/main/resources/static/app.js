@@ -13,7 +13,6 @@ let session;
 let loginRole = "CUSTOMER";
 let registering = false;
 let calendarVersion = 0;
-let ownerVersion = 0;
 let petVersion = 0;
 let appointmentVersion = 0;
 let invoiceVersion = 0;
@@ -122,15 +121,18 @@ function onSubmit(id, handler) {
   });
 }
 
-async function loadOwners(q = "") {
+async function loadOwners(q = "", expandedId) {
   const [all, found, types] = await Promise.all([
     api("/owners"), q ? api("/owners?q=" + encodeURIComponent(q)) : null, api("/pets/types")
   ]);
-  records($("#owner-list"), found ?? all, (owner) => [
-    element("strong", owner.name),
-    element("span", owner.phone + " · " + owner.address),
-    action("Xem chi tiết", () => showOwner(owner.id))
-  ], "Không tìm thấy chủ nuôi.");
+  records($("#owner-list"), found ?? all, (owner) => [ownerDisclosure(owner)], "Không tìm thấy chủ nuôi.");
+  if (expandedId !== undefined) {
+    const disclosure = $("#owner-" + expandedId);
+    if (disclosure) {
+      disclosure.open = true;
+      await fillOwnerDisclosure(disclosure, expandedId);
+    }
+  }
   options(form("pet-add").elements.ownerId, all, (owner) => owner.name);
   options(form("pet-add").elements.typeId, types, (type) => type.name);
 }
@@ -143,11 +145,38 @@ async function openPet(code) {
   await showPet(code);
 }
 
-async function showOwner(id) {
-  const current = ++ownerVersion;
+function ownerDisclosure(owner) {
+  const disclosure = element("details", undefined, "owner-disclosure");
+  disclosure.id = "owner-" + owner.id;
+  disclosure.setAttribute("name", "owner-details");
+  const summary = element("summary", undefined, "owner-summary");
+  const label = element("span", "Xem chi tiết", "owner-toggle");
+  summary.append(element("strong", owner.name), element("span", owner.phone + " · " + owner.address), label);
+  const target = element("div", undefined, "owner-detail");
+  disclosure.append(summary, target);
+  disclosure.addEventListener("toggle", () => {
+    label.textContent = disclosure.open ? "Ẩn chi tiết" : "Xem chi tiết";
+    if (disclosure.open) fillOwnerDisclosure(disclosure, owner.id);
+  });
+  return disclosure;
+}
+
+async function fillOwnerDisclosure(disclosure, id) {
+  const target = disclosure.querySelector(".owner-detail");
+  if (target.dataset.state) return;
+  target.dataset.state = "loading";
+  target.textContent = "Đang tải thông tin…";
+  try {
+    await showOwner(id, target);
+    target.dataset.state = "ready";
+  } catch (error) {
+    delete target.dataset.state;
+    target.textContent = (error.message || "Không tải được thông tin.") + " Hãy đóng và mở lại để thử lại.";
+  }
+}
+
+async function showOwner(id, target) {
   const [owner, pets] = await Promise.all([api("/owners/" + id), api("/pets?ownerId=" + id)]);
-  if (current !== ownerVersion) return;
-  const target = $("#owner-detail");
   const editor = document.createElement("form");
   editor.className = "card";
   const fields = [["name", "Họ và tên", 120], ["phone", "Số điện thoại", 32], ["address", "Địa chỉ", 240]];
@@ -165,8 +194,8 @@ async function showOwner(id) {
     event.preventDefault();
     run(async () => {
       await api("/owners/" + id, { method: "PUT", body: Object.fromEntries(new FormData(editor)) });
-      await loadOwners(value(form("owner-search"), "q"));
-      await showOwner(id);
+      const disclosure = target.closest("details");
+      await loadOwners(value(form("owner-search"), "q"), disclosure.open ? id : undefined);
       message("Đã cập nhật chủ nuôi.");
     }, save);
   });
@@ -176,7 +205,6 @@ async function showOwner(id) {
   const remove = action("Xóa chủ nuôi", async () => {
     if (!window.confirm("Xóa hồ sơ chủ nuôi " + owner.name + "?")) return;
     await api("/owners/" + id, { method: "DELETE" });
-    target.hidden = true;
     await loadOwners(value(form("owner-search"), "q"));
     message("Đã xóa chủ nuôi.");
   });
@@ -184,8 +212,6 @@ async function showOwner(id) {
   target.replaceChildren(element("h2", owner.name + " · #" + owner.id), editor,
     element("h3", "Thú cưng"), list, remove);
   if (pets.length) target.append(element("p", "Hồ sơ còn thú cưng nên chưa thể xóa."));
-  target.hidden = false;
-  target.scrollIntoView({ block: "nearest" });
 }
 
 async function loadVets() {
