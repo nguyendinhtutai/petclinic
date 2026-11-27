@@ -46,9 +46,17 @@ class AppointmentTest {
                 .andReturn().getResponse();
         long id = json.readTree(created.getContentAsByteArray()).get("id").asLong();
         mvc.perform(booking(2, 1, "08:00")).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error").value("SLOT_CONFLICT"));
+                .andExpect(jsonPath("$.message").value("Bác sĩ đã có lịch trong khung giờ này."));
         mvc.perform(booking(1, 2, "08:00")).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error").value("SLOT_CONFLICT"));
+                .andExpect(jsonPath("$.message").value("Thú cưng đã có lịch trong khung giờ này."));
+        mvc.perform(patch("/api/appointments/{id}", id).header("X-API-Key", "CHANGE_ME")
+                .contentType("application/json").content("{\"status\":\"CONFIRMED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(get("/api/appointments").header("X-API-Key", "CHANGE_ME")
+                .param("date", "2031-02-03").param("vetId", "1").param("status", "CONFIRMED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
+        mvc.perform(get("/api/appointments").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk());
         mvc.perform(patch("/api/appointments/{id}", id).header("X-API-Key", "CHANGE_ME")
                 .contentType("application/json").content("{\"status\":\"CANCELLED\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));

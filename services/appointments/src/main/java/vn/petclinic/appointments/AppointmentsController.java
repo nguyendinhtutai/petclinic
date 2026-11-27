@@ -53,8 +53,12 @@ class AppointmentsController {
 
     @GetMapping
     List<View> list(@RequestParam(required = false) @Positive Long petId,
-                    @RequestParam(required = false) @Positive Long vetId) {
-        return appointments.matching(petId, vetId).stream().map(View::new).toList();
+                    @RequestParam(required = false) @Positive Long vetId,
+                    @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                    @RequestParam(required = false) Appointment.Status status) {
+        var start = date == null ? null : date.atStartOfDay().atOffset(CLINIC_ZONE);
+        var end = start == null ? null : start.plusDays(1);
+        return appointments.matching(petId, vetId, start, end, date == null, status).stream().map(View::new).toList();
     }
 
     @GetMapping("/available")
@@ -113,7 +117,13 @@ class AppointmentsController {
     View update(@PathVariable @Positive long id, @Valid @RequestBody StatusChange input) {
         var appointment = appointments.lockById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy lịch hẹn."));
         if (appointment.status == input.status()) return new View(appointment);
-        if (appointment.status != Appointment.Status.BOOKED || input.status() == Appointment.Status.BOOKED) {
+        boolean active = appointment.status == Appointment.Status.BOOKED || appointment.status == Appointment.Status.CONFIRMED;
+        boolean allowed = switch (input.status()) {
+            case CONFIRMED -> appointment.status == Appointment.Status.BOOKED;
+            case COMPLETED, CANCELLED -> active;
+            case BOOKED -> false;
+        };
+        if (!allowed) {
             throw ApiException.invalid("Không thể chuyển sang trạng thái lịch hẹn này.");
         }
         appointment.status = input.status();

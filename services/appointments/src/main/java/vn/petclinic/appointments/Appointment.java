@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
 @Entity
 @Table(name = "appointments")
 public class Appointment {
-    enum Status { BOOKED, COMPLETED, CANCELLED }
+    enum Status { BOOKED, CONFIRMED, COMPLETED, CANCELLED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -12,9 +12,13 @@ interface AppointmentRepository extends JpaRepository<Appointment, Long> {
     @Query("""
             select a from Appointment a
             where (:petId is null or a.petId = :petId) and (:vetId is null or a.vetId = :vetId)
+                and (a.startTime >= coalesce(:start, a.startTime))
+                and (a.startTime < :end or :allDays = true)
+                and (:status is null or a.status = :status)
             order by a.startTime, a.id
             """)
-    List<Appointment> matching(Long petId, Long vetId);
+    List<Appointment> matching(Long petId, Long vetId, OffsetDateTime start, OffsetDateTime end,
+                               boolean allDays, Appointment.Status status);
 
     @Query("""
             select a from Appointment a
