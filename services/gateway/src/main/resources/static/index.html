@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PetClinic | Phòng khám thú y</title>
   <link rel="icon" type="image/png" href="/petclinic-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=owner-details">
-  <script type="module" src="/app.js?v=owner-details"></script>
+  <link rel="stylesheet" href="/styles.css?v=invoice-payment">
+  <script type="module" src="/app.js?v=invoice-payment"></script>
 </head>
 <body>
   <header class="top">
@@ -230,7 +230,10 @@
           <button>Xem hồ sơ</button>
         </form>
         <div id="pet-list" class="records"></div>
-        <div id="pet-detail" class="card" hidden></div>
+        <details id="pet-detail" class="card" hidden>
+          <summary>Chi tiết hồ sơ thú cưng</summary>
+          <div id="pet-detail-content"></div>
+        </details>
       </section>
       <section id="appointments" class="panel" hidden>
         <h1>Lịch hẹn</h1>
@@ -263,7 +266,23 @@
           <button>Lọc hóa đơn</button>
         </form>
         <div id="invoice-list" class="records"></div>
-        <div id="invoice-result" class="card" hidden></div>
+        <details id="invoice-result" class="card" hidden>
+          <summary>Chi tiết hóa đơn</summary>
+          <div id="invoice-result-content"></div>
+        </details>
+        <form id="payment-qr-form" class="card" hidden>
+          <h2>Mã QR thanh toán</h2>
+          <label>Ảnh QR của phòng khám<input name="image" type="file" accept="image/png,image/jpeg" required></label>
+          <button>Cập nhật mã QR</button>
+        </form>
+        <details class="card">
+          <summary>Thêm dịch vụ vào bảng giá</summary>
+          <form id="service-add" class="card">
+            <label>Tên dịch vụ<input name="name" maxlength="120" required></label>
+            <label>Đơn giá (VND)<input name="unitPrice" type="number" min="0" max="1000000000" step="1" required></label>
+            <button>Thêm dịch vụ</button>
+          </form>
+        </details>
         <form id="invoice" class="card">
           <div class="split">
             <label>Thú cưng<select name="petId" required></select></label>

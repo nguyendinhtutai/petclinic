@@ -42,11 +42,11 @@ function message(text, error = false) {
 
 async function api(path, { method = "GET", body, binary = false } = {}) {
   const headers = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined) headers["Content-Type"] = body instanceof Blob ? body.type : "application/json";
   if (session && method !== "GET" && method !== "HEAD") headers["X-CSRF-Token"] = session.csrfToken;
   const response = await fetch("/api" + path, {
     method, headers, credentials: "same-origin", cache: "no-store",
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body instanceof Blob || body === undefined ? body : JSON.stringify(body)
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -130,7 +130,6 @@ async function loadOwners(q = "", expandedId) {
     const disclosure = $("#owner-" + expandedId);
     if (disclosure) {
       disclosure.open = true;
-      await fillOwnerDisclosure(disclosure, expandedId);
     }
   }
   options(form("pet-add").elements.ownerId, all, (owner) => owner.name);
@@ -146,33 +145,38 @@ async function openPet(code) {
 }
 
 function ownerDisclosure(owner) {
-  const disclosure = element("details", undefined, "owner-disclosure");
+  const disclosure = detailDisclosure("owner-details", [
+    element("strong", owner.name), element("span", owner.phone + " · " + owner.address)
+  ], (target) => showOwner(owner.id, target));
   disclosure.id = "owner-" + owner.id;
-  disclosure.setAttribute("name", "owner-details");
+  return disclosure;
+}
+
+function detailDisclosure(group, summaryContent, render) {
+  const disclosure = element("details", undefined, "record-disclosure");
+  disclosure.setAttribute("name", group);
   const summary = element("summary", undefined, "owner-summary");
   const label = element("span", "Xem chi tiết", "owner-toggle");
-  summary.append(element("strong", owner.name), element("span", owner.phone + " · " + owner.address), label);
+  summary.append(...summaryContent, label);
   const target = element("div", undefined, "owner-detail");
   disclosure.append(summary, target);
   disclosure.addEventListener("toggle", () => {
     label.textContent = disclosure.open ? "Ẩn chi tiết" : "Xem chi tiết";
-    if (disclosure.open) fillOwnerDisclosure(disclosure, owner.id);
+    if (disclosure.open && !target.dataset.state) {
+      target.dataset.state = "loading";
+      target.textContent = "Đang tải thông tin…";
+      Promise.resolve().then(() => {
+        target.replaceChildren();
+        return render(target);
+      }).then(() => {
+        target.dataset.state = "ready";
+      }).catch((error) => {
+        delete target.dataset.state;
+        target.textContent = (error.message || "Không tải được thông tin.") + " Hãy đóng và mở lại để thử lại.";
+      });
+    }
   });
   return disclosure;
-}
-
-async function fillOwnerDisclosure(disclosure, id) {
-  const target = disclosure.querySelector(".owner-detail");
-  if (target.dataset.state) return;
-  target.dataset.state = "loading";
-  target.textContent = "Đang tải thông tin…";
-  try {
-    await showOwner(id, target);
-    target.dataset.state = "ready";
-  } catch (error) {
-    delete target.dataset.state;
-    target.textContent = (error.message || "Không tải được thông tin.") + " Hãy đóng và mở lại để thử lại.";
-  }
 }
 
 async function showOwner(id, target) {
@@ -220,11 +224,11 @@ async function loadVets() {
   ]);
 }
 
-async function showPet(code) {
-  const current = ++petVersion;
+async function showPet(code, inline) {
+  const current = inline ? null : ++petVersion;
   const data = await api("/pet-details/" + encodeURIComponent(code.trim().toUpperCase()));
-  if (current !== petVersion) return;
-  const detail = $("#pet-detail");
+  if (!inline && current !== petVersion) return;
+  const detail = inline ?? $("#pet-detail-content");
   const publicLink = element("a", "Mở hồ sơ công khai ↗");
   publicLink.href = "/pet/" + encodeURIComponent(data.pet.petCode);
   publicLink.target = "_blank";
@@ -249,11 +253,14 @@ async function showPet(code) {
     await navigate();
     form("visit-add").elements.petId.value = data.pet.id;
   }));
-  detail.hidden = false;
-  detail.scrollIntoView({ block: "nearest" });
+  if (!inline) {
+    $("#pet-detail").hidden = false;
+    $("#pet-detail").open = true;
+    $("#pet-detail").scrollIntoView({ block: "nearest" });
+  }
   try {
     const blob = await api("/pets/" + data.pet.petCode + "/qr", { binary: true });
-    if (current !== petVersion) return;
+    if (inline ? !inline.isConnected : current !== petVersion) return;
     const url = URL.createObjectURL(blob);
     const image = element("img");
     image.alt = "Mã QR hồ sơ " + data.pet.petCode;
@@ -262,14 +269,14 @@ async function showPet(code) {
     image.src = url;
     qr.append(image);
   } catch {
-    if (current === petVersion) qr.append(element("p", "Chưa tải được mã QR.", "warning"));
+    if (inline || current === petVersion) qr.append(element("p", "Chưa tải được mã QR.", "warning"));
   }
 }
 
 async function loadPets() {
   records($("#pet-list"), await api("/pets"), (pet) => [
-    element("strong", pet.name + " · " + pet.petCode),
-    action("Xem hồ sơ", () => showPet(pet.petCode))
+    detailDisclosure("pet-details", [element("strong", pet.name + " · " + pet.petCode)],
+      (target) => showPet(pet.petCode, target))
   ]);
 }
 
@@ -298,7 +305,7 @@ async function appointmentHistory() {
       element("span", (appointmentNames.pets.get(booking.petId) ?? "Thú cưng #" + booking.petId) + " · "
         + (appointmentNames.vets.get(booking.vetId) ?? "Bác sĩ #" + booking.vetId)),
       element("span", statuses[booking.status], "state")];
-    if (booking.details) entry.push(bookingDetails(booking.details));
+    if (booking.details) entry.push(detailDisclosure("shop-appointments", [], (target) => target.append(bookingDetails(booking.details))));
     const update = (status, label, result) => action(label, async () => {
       if (status === "CANCELLED" && !window.confirm("Hủy lịch hẹn này?")) return;
       await api("/appointments/" + booking.id, { method: "PATCH", body: { status } });
@@ -375,7 +382,14 @@ async function loadBilling() {
   const [pets, prices] = await Promise.all([api("/pets"), api("/prices")]);
   options(form("invoice").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode);
   options(form("invoice-filter").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode, "Tất cả");
+  renderPrices(prices);
+  $("#payment-qr-form").hidden = !session.administrator;
+  await Promise.all([visitOptions(), loadInvoices()]);
+}
+
+function renderPrices(prices) {
   const target = $("#prices");
+  const quantities = new Map([...target.querySelectorAll("input")].map((input) => [input.dataset.priceId, input.value]));
   target.replaceChildren();
   for (const price of prices) {
     const label = element("label", undefined, "price-row");
@@ -383,7 +397,7 @@ async function loadBilling() {
     input.type = "number";
     input.min = "0";
     input.max = "1000";
-    input.value = "0";
+    input.value = quantities.get(String(price.id)) ?? "0";
     input.dataset.priceId = price.id;
     input.dataset.unitPrice = price.unitPrice;
     input.addEventListener("input", showTotal);
@@ -391,20 +405,25 @@ async function loadBilling() {
     target.append(label);
   }
   showTotal();
-  await Promise.all([visitOptions(), loadInvoices()]);
 }
 
 async function loadInvoices() {
   const current = ++invoiceVersion;
   const items = await api("/invoices?" + filters(form("invoice-filter")));
   if (current !== invoiceVersion) return;
-  records($("#invoice-list"), items, (invoice) => [...invoiceSummary(invoice),
-    action("Xem chi tiết", async () => showInvoice(await api("/invoices/" + invoice.id)))], "Không có hóa đơn phù hợp.");
+  records($("#invoice-list"), items, (invoice) => [invoiceDisclosure(invoice)], "Không có hóa đơn phù hợp.");
+}
+
+function paymentState(invoice) {
+  const status = element("span", invoice.paid ? "Đã thanh toán" : "Chưa thanh toán", "state payment-state");
+  status.dataset.state = invoice.paid ? "up" : "down";
+  return status;
 }
 
 function invoiceSummary(invoice) {
   return [element("strong", "#" + invoice.id + " · " + invoice.petName),
-    element("span", dateTime.format(new Date(invoice.createdAt))), element("span", currency.format(invoice.total))];
+    element("span", dateTime.format(new Date(invoice.createdAt))), element("span", currency.format(invoice.total)),
+    paymentState(invoice)];
 }
 
 function invoiceLines(items) {
@@ -427,16 +446,55 @@ function invoiceLines(items) {
   return wrapper;
 }
 
-function showInvoice(invoice) {
-  const target = $("#invoice-result");
+function invoiceDisclosure(invoice, customerPath) {
+  const path = (customerPath ?? "") + "/invoices/" + invoice.id;
+  const disclosure = detailDisclosure(customerPath ? "customer-invoices" : "shop-invoices", invoiceSummary(invoice),
+    async (target) => showInvoice(await api(path), target, Boolean(customerPath)));
+  disclosure.dataset.invoiceId = invoice.id;
+  return disclosure;
+}
+
+async function showInvoice(invoice, target = $("#invoice-result-content"), customer = false) {
+  const path = "/invoices/" + invoice.id;
   target.replaceChildren(
     element("h2", "Hóa đơn #" + invoice.id),
     element("p", invoice.ownerName + " · " + invoice.petName),
     element("p", "Ngày lập " + dateTime.format(new Date(invoice.createdAt)) + " · Lượt khám #" + invoice.visitId),
     invoiceLines(invoice.items),
     element("p", "Tổng tiền " + currency.format(invoice.total)),
+    paymentState(invoice)
+  );
+  if (target.id === "invoice-result-content") {
+    $("#invoice-result").dataset.invoiceId = invoice.id;
+    $("#invoice-result").hidden = false;
+    $("#invoice-result").open = true;
+    $("#invoice-result").scrollIntoView({ block: "nearest" });
+  }
+  if (customer) return;
+  const actions = element("div", undefined, "invoice-actions");
+  actions.append(
+    action(invoice.paid ? "Đánh dấu chưa thanh toán" : "Xác nhận đã thanh toán", async () => {
+      if (!window.confirm(invoice.paid ? "Chuyển hóa đơn về chưa thanh toán?" : "Xác nhận shop đã nhận đủ tiền?")) return;
+      const updated = await api(path + "/payment", { method: "PATCH", body: { paid: !invoice.paid } });
+      for (const row of document.querySelectorAll('[data-invoice-id="' + invoice.id + '"]')) {
+        const state = row.querySelector(".payment-state");
+        if (state) state.replaceWith(paymentState(updated));
+        const panel = row.querySelector(".owner-detail");
+        if (panel && panel !== target) {
+          row.open = false;
+          delete panel.dataset.state;
+        }
+      }
+      const result = $("#invoice-result");
+      if (result.dataset.invoiceId === String(invoice.id) && target.id !== "invoice-result-content") {
+        result.hidden = true;
+        result.open = false;
+      }
+      await showInvoice(updated, target);
+      message("Đã cập nhật trạng thái thanh toán.");
+    }),
     action("Tải PDF", async () => {
-      const blob = await api("/invoices/" + invoice.id + "/pdf", { binary: true });
+      const blob = await api(path + "/pdf", { binary: true });
       const url = URL.createObjectURL(blob);
       const link = element("a");
       link.href = url;
@@ -445,8 +503,25 @@ function showInvoice(invoice) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     })
   );
-  target.hidden = false;
-  target.scrollIntoView({ block: "nearest" });
+  target.append(actions);
+  if (invoice.paid) return;
+  try {
+    const blob = await api("/shop/payment-qr", { binary: true });
+    if (!target.isConnected || !target.contains(actions)) return;
+    const img = element("img");
+    img.alt = "Mã QR chuyển khoản của phòng khám";
+    const url = URL.createObjectURL(blob);
+    const release = () => URL.revokeObjectURL(url);
+    img.addEventListener("load", release, { once: true });
+    img.addEventListener("error", release, { once: true });
+    img.src = url;
+    const qr = element("div", undefined, "qr-preview");
+    qr.append(img, element("p", "Nội dung chuyển khoản PETCLINIC " + invoice.id));
+    target.append(qr);
+  } catch (error) {
+    if (target.isConnected && target.contains(actions)) target.append(element("p",
+      error.status === 404 ? "Shop chưa cài mã QR thanh toán." : "Chưa tải được mã QR thanh toán."));
+  }
 }
 
 const statuses = { BOOKED: "Chờ xác nhận", CONFIRMED: "Đã xác nhận", CANCELLED: "Đã hủy", COMPLETED: "Đã khám" };
@@ -490,11 +565,19 @@ async function loadCustomerPets(preferredCode) {
   records($("#customer-pets"), pets, (pet) => [
     element("strong", pet.name),
     element("span", pet.petCode + " · Ngày sinh " + pet.birthDate),
-    action("Đặt lịch và xem hồ sơ", () => showCustomerPet(pet))
+    action("Đặt lịch và xem hồ sơ", () => toggleCustomerPet(pet))
   ], "Bạn chưa có thú cưng. Thêm hồ sơ để đặt lịch khám.");
   $("#customer-add-pet").open = pets.length === 0;
   const selected = pets.find((pet) => pet.petCode === preferredCode) ?? pets[0];
   if (selected) await showCustomerPet(selected);
+}
+
+async function toggleCustomerPet(pet) {
+  if (customerPet !== pet) return showCustomerPet(pet);
+  customerPet = undefined;
+  resetCustomerSlots();
+  $("#customer-appointments").hidden = true;
+  $("#customer-invoices").hidden = true;
 }
 
 function customerPath() {
@@ -533,7 +616,7 @@ async function customerHistory() {
   records($("#customer-calendar"), appointments, (item) => {
     const row = [element("strong", dateTime.format(new Date(item.startTime))),
       element("span", statuses[item.status] ?? item.status, "state")];
-    if (item.details) row.push(bookingDetails(item.details));
+    if (item.details) row.push(detailDisclosure("customer-appointments", [], (target) => target.append(bookingDetails(item.details))));
     if (item.status === "BOOKED" || item.status === "CONFIRMED") {
       row.push(action("Hủy lịch", async () => {
         if (!window.confirm("Hủy lịch khám của " + pet.name + "?")) return;
@@ -577,7 +660,8 @@ async function showCustomerPet(pet) {
       if (pet === customerPet) $("#customer-calendar").textContent = error.message;
     }),
     api(path + "/invoices").then((invoices) => {
-      if (pet === customerPet) records($("#customer-invoice-list"), invoices, invoiceSummary, "Thú cưng chưa có hóa đơn.");
+      if (pet === customerPet) records($("#customer-invoice-list"), invoices, (invoice) => [invoiceDisclosure(invoice, path)],
+        "Thú cưng chưa có hóa đơn.");
     }).catch((error) => {
       if (pet === customerPet) $("#customer-invoice-list").textContent = error.message;
     })
@@ -775,6 +859,24 @@ onSubmit("visit-add", async (target) => {
 });
 onSubmit("appointment-filter", appointmentHistory);
 onSubmit("invoice-filter", loadInvoices);
+onSubmit("service-add", async (target) => {
+  await api("/prices", { method: "POST", body: { name: value(target, "name").trim(), unitPrice: Number(value(target, "unitPrice")) } });
+  target.reset();
+  renderPrices(await api("/prices"));
+  message("Đã thêm dịch vụ vào bảng giá.");
+});
+onSubmit("payment-qr-form", async (target) => {
+  const file = target.elements.image.files[0];
+  if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 512 * 1024) {
+    throw new Error("Chọn ảnh QR PNG hoặc JPEG tối đa 512 KB.");
+  }
+  if (!window.confirm("Dùng ảnh này làm mã QR chuyển khoản của phòng khám?")) return;
+  await api("/shop/payment-qr", { method: "PUT", body: file });
+  target.reset();
+  await loadInvoices();
+  $("#invoice-result").hidden = true;
+  message("Đã lưu mã QR thanh toán.");
+});
 $("#refresh-overview").addEventListener("click", () => run(loadOverview, $("#refresh-overview")));
 $("#load-slots").addEventListener("click", () => run(slots, $("#load-slots")));
 form("booking").addEventListener("change", (event) => {
@@ -856,7 +958,7 @@ onSubmit("invoice", async (target) => {
     .map((input) => ({ priceId: Number(input.dataset.priceId), quantity: Number(input.value) }))
     .filter((item) => item.quantity > 0);
   if (!items.length) throw new Error("Chọn số lượng cho ít nhất một dịch vụ.");
-  showInvoice(await api("/invoices", { method: "POST", body: { visitId: Number(value(target, "visitId")), items } }));
+  await showInvoice(await api("/invoices", { method: "POST", body: { visitId: Number(value(target, "visitId")), items } }));
   message("Đã lập hóa đơn.");
   await Promise.allSettled([loadInvoices()]);
 });

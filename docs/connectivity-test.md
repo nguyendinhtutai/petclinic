@@ -25,6 +25,10 @@ bash tests/smoke-test.sh
 
 Hóa đơn mới ghi lại ID thú cưng trên AWS. Khi lọc hóa đơn cũ chưa có ID thú cưng, Billing đối chiếu mã lượt khám với GCP.
 
+Trong **Hóa đơn** của shop, quản trị có thể tải lên ảnh QR chuyển khoản PNG hoặc JPEG của phòng khám. Mã xuất hiện trên chi tiết và PDF của hóa đơn chưa thanh toán. Sau khi kiểm tra đã nhận tiền, shop chọn **Xác nhận đã thanh toán**. PetClinic ghi trạng thái do shop cập nhật. Quét mã không đổi trạng thái hóa đơn.
+
+Shop nhập tên và đơn giá một lần qua **Thêm dịch vụ vào bảng giá**. Khi lập hóa đơn, chọn số lượng và hệ thống lấy đơn giá đã lưu. Người dùng mở chi tiết hóa đơn của thú cưng thuộc tài khoản để xem từng dòng dịch vụ và trạng thái thanh toán.
+
 Form người dùng điền sẵn tên và số liên hệ từ hồ sơ. Khách chọn Phẫu thuật, Làm đẹp hoặc Dịch vụ khác, rồi nhập giống và tình trạng thú cưng. Phẫu thuật chỉ hiện bác sĩ Ngoại khoa. Sau khi đăng ký, đối chiếu thông tin trong lịch của người dùng và trang lịch hẹn của shop. Các lịch đã tạo trước bản cập nhật vẫn hiển thị bình thường.
 
 Để thử gián đoạn local, dừng riêng service visits bằng `docker compose stop visits`, đặt `EXPECT_VISITS_AVAILABLE=false` khi chạy smoke rồi khởi động visits bằng `docker compose start visits`. Khi dùng CLI, thêm cùng `-f` và `--env-file` như khi khởi chạy. Khi breaker đã mở thì chờ khoảng 15 giây trước khi kiểm tra phục hồi. Dùng cùng URL web để kiểm tra hồ sơ công khai từ mã QR sau khi luồng liên cloud phục hồi. Ghi thời điểm và kết quả vào `docs/evidence/`.

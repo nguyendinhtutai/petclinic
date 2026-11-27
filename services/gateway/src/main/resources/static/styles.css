@@ -207,13 +207,15 @@ textarea { font: inherit; color: inherit; border: 1px solid #aec4b9; border-radi
 .table-scroll table { min-width: 440px; width: 100%; border-collapse: collapse; }
 .table-scroll th, .table-scroll td { padding: .6rem; text-align: left; border-bottom: 1px solid var(--line); }
 .table-scroll th { background: var(--mint); }
-#owner-list > .record { display: block; padding: 0; }
+.record:has(> .record-disclosure:only-child) { display: block; padding: 0; }
+.record > .record-disclosure:not(:only-child) { flex-basis: 100%; }
 .owner-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; padding: 1.2rem; cursor: pointer; list-style: none; border-radius: inherit; }
 .owner-summary::-webkit-details-marker { display: none; }
 .owner-summary .owner-toggle { color: var(--green); border: 1px solid #aebfb6; border-radius: 10px; padding: .6rem 1rem; font-weight: 680; }
-.owner-summary:hover .owner-toggle, .owner-disclosure[open] .owner-toggle { background: var(--mint); }
+.owner-summary:hover .owner-toggle, .record-disclosure[open] .owner-toggle { background: var(--mint); }
 .owner-detail { padding: 1rem 1.2rem; border-top: 1px solid var(--line); }
 .owner-detail > button { margin-block: .6rem; }
+.invoice-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: .75rem; }
 @media (max-width: 750px) {
   .site-nav { width: 100%; justify-content: space-evenly; gap: .15rem; padding-inline: .25rem; border-radius: 18px; }
   .site-nav a, .site-nav button { font-size: .82rem; padding-inline: .35rem; }
