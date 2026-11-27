@@ -202,6 +202,29 @@ class GatewayController {
         return billing.call(true, () -> upstream.get(billing.base, "/api/invoices?petId=" + pet.id(), JsonNode.class));
     }
 
+    @GetMapping("/api/customer/pets/{code}/invoices/{id}")
+    JsonNode customerInvoice(@PathVariable String code, @PathVariable @Positive long id, HttpServletRequest request) {
+        var pet = ownedPet(code, request);
+        return billing.call(true, () -> upstream.get(billing.base,
+                "/api/invoices/" + id + "/for-pet/" + pet.id(), JsonNode.class));
+    }
+
+    @GetMapping("/api/shop/payment-qr")
+    ResponseEntity<byte[]> paymentQr() {
+        return billing.call(true, () -> upstream.exchange(billing.base, "/api/internal/payment-qr", HttpMethod.GET, null, null));
+    }
+
+    @PutMapping(value = "/api/shop/payment-qr", consumes = {MediaType.IMAGE_PNG_VALUE, MediaType.IMAGE_JPEG_VALUE})
+    ResponseEntity<byte[]> updatePaymentQr(HttpServletRequest request) throws IOException {
+        var session = ClinicSession.current(request);
+        if (session == null || !session.administrator())
+            throw new ApiException(403, "FORBIDDEN", "Chỉ quản trị phòng khám được đổi mã QR thanh toán.");
+        byte[] image = request.getInputStream().readNBytes(512 * 1024 + 1);
+        if (image.length > 512 * 1024) throw ApiException.invalid("Ảnh QR tối đa 512 KB.");
+        return billing.call(false, () -> upstream.exchange(billing.base, "/api/internal/payment-qr",
+                HttpMethod.PUT, request.getContentType(), image));
+    }
+
     @GetMapping("/api/system/health/{cloud}")
     Health cloudHealth(@PathVariable String cloud) {
         try {

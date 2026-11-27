@@ -24,7 +24,8 @@ class BillingTest {
     @BeforeEach
     void setup() {
         mvc = MockMvcBuilders.standaloneSetup(
-                new BillingController(prices, invoices, upstream, new InvoicePdf(), "http://visits", "http://customers"))
+                new BillingController(prices, invoices, upstream, new InvoicePdf(), mock(PaymentQrRepository.class),
+                        "http://visits", "http://customers"))
                 .setControllerAdvice(new ApiAdvice()).build();
     }
 

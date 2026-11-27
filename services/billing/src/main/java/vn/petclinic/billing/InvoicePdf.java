@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 class InvoicePdf {
-    byte[] render(BillingController.InvoiceView invoice) throws Exception {
+    byte[] render(BillingController.InvoiceView invoice, byte[] qr) throws Exception {
         byte[] fontBytes;
         try (var stream = new ClassPathResource("fonts/NotoSans-Regular.ttf").getInputStream()) {
             fontBytes = stream.readAllBytes();
@@ -54,6 +54,14 @@ class InvoicePdf {
             }
             document.add(table);
             document.add(new Paragraph("Tổng tiền: " + vnd.format(invoice.total()) + " VND", text));
+            document.add(new Paragraph(invoice.paid() ? "Đã thanh toán" : "Chưa thanh toán", text));
+            if (qr != null) {
+                var image = com.lowagie.text.Image.getInstance(qr);
+                image.scaleToFit(145, 145);
+                image.setSpacingBefore(10);
+                document.add(image);
+                document.add(new Paragraph("Nội dung chuyển khoản: PETCLINIC " + invoice.id(), text));
+            }
         } finally {
             document.close();
         }

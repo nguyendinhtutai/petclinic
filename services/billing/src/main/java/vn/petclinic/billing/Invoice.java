@@ -17,6 +17,7 @@ public class Invoice {
     String petName;
     Instant createdAt;
     long total;
+    boolean paid;
     @ElementCollection
     @CollectionTable(name = "invoice_items", joinColumns = @JoinColumn(name = "invoice_id"))
     @OrderColumn(name = "position")
