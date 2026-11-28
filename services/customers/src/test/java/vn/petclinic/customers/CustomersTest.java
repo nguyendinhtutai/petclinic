@@ -218,4 +218,55 @@ class CustomersTest {
                 .andExpect(jsonPath("$.workspaceKey").value(workspace));
     }
 
+
+    @Test
+    void emailedCodesRequireVerificationAndStopAfterFiveWrongAttempts() throws Exception {
+        String accounts = "/api/internal/clinic-accounts";
+        String email = "reset-code-shop@example.com";
+        mvc.perform(post(accounts + "/SHOP").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"username":"codeshop","passwordHash":"old","displayName":"Code Shop",
+                             "email":"reset-code-shop@example.com","phone":"0900000043"}
+                            """)).andExpect(status().isCreated());
+        String code = "a".repeat(64);
+        String wrong = "b".repeat(64);
+        String exhausted = "d".repeat(64);
+        String fresh = "e".repeat(64);
+        String expired = "f".repeat(64);
+        for (String token : java.util.List.of(exhausted, fresh, expired)) {
+            mvc.perform(post(accounts + "/password-reset/issue").header("X-API-Key", "CHANGE_ME")
+                            .contentType("application/json").content("""
+                                {"role":"SHOP","email":"%s","tokenHash":"%s","codeHash":"%s"}
+                                """.formatted(email, token, code)))
+                    .andExpect(status().isOk());
+        }
+
+        String completion = """
+                {"tokenHash":"%s","passwordHash":"new","codeHash":"%s"}
+                """;
+        mvc.perform(post(accounts + "/password-reset/complete").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion.formatted(exhausted, code)))
+                .andExpect(status().isBadRequest());
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(post(accounts + "/password-reset/verify-code").header("X-API-Key", "CHANGE_ME")
+                            .contentType("application/json").content(completion.formatted(exhausted, wrong)))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post(accounts + "/password-reset/verify-code").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion.formatted(exhausted, code)))
+                .andExpect(status().isBadRequest());
+        database.update("UPDATE clinic_password_reset_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = ?",
+                expired);
+        mvc.perform(post(accounts + "/password-reset/verify-code").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion.formatted(expired, code)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(accounts + "/password-reset/verify-code").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion.formatted(fresh, code)))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(accounts + "/password-reset/verify-code").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(completion.formatted(fresh, code)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(accounts + "/SHOP/codeshop").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.passwordHash").value("new"));
+    }
 }

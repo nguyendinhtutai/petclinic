@@ -23,6 +23,7 @@ let googleClientId = "";
 let googleButtonRendered = false;
 let pendingGoogleCredential = "";
 let passwordResetToken = "";
+let passwordResetRevision = 0;
 let calendarVersion = 0;
 let petVersion = 0;
 let appointmentVersion = 0;
@@ -1158,7 +1159,7 @@ function loginMode(registration) {
   $("#login-home").hidden = false;
   $("#password-reset-close").hidden = true;
   $("#password-reset-title").textContent = "Quên mật khẩu";
-  $("#password-reset-hint").textContent = "Nhập email đã đăng ký để nhận liên kết khôi phục mật khẩu.";
+  $("#password-reset-hint").textContent = "Nhập email đã đăng ký để nhận mã xác nhận.";
   $("#password-reset-request").hidden = false;
   $("#password-reset-complete").hidden = true;
   $("#password-reset-notice").hidden = true;
@@ -1278,17 +1279,32 @@ async function completeGoogleLink() {
 }
 
 onSubmit("password-reset-request", async (target) => {
-  await api("/auth/password-reset", { method: "POST", body: { email: value(target, "email").trim(), role: loginRole } });
-  message("Nếu email có tài khoản, liên kết đặt lại mật khẩu sẽ được gửi trong ít phút.");
+  const revision = ++passwordResetRevision;
+  const email = value(target, "email").trim();
+  const result = await api("/auth/password-reset", { method: "POST", body: { email, role: loginRole } });
+  if (revision !== passwordResetRevision || !loginScreen.open || passwordResetScreen.hidden) return;
+  passwordResetToken = result.token;
+  const complete = form("password-reset-complete");
+  complete.reset();
+  $("#password-reset-title").textContent = "Đặt mật khẩu mới";
+  $("#password-reset-hint").textContent = "Nhập mã xác nhận gồm 6 chữ số và mật khẩu mới. Mã có hiệu lực 15 phút.";
+  $("#password-reset-code-label").hidden = false;
+  complete.elements.code.required = true;
+  complete.hidden = false;
+  target.querySelector('button[type="submit"]').textContent = "Gửi mã mới";
+  message("Nếu email có tài khoản, bạn sẽ nhận được mã xác nhận. Hãy kiểm tra cả thư rác.");
+  complete.elements.code.focus();
 });
 onSubmit("password-reset-complete", async (target) => {
-  await api("/auth/password-reset/complete", { method: "POST", body: {
-    token: passwordResetToken, password: value(target, "password")
-  } });
+  const revision = passwordResetRevision;
+  const body = { token: passwordResetToken, password: value(target, "password") };
+  if (target.elements.code.required) body.code = value(target, "code").trim();
+  await api("/auth/password-reset/complete", { method: "POST", body });
+  if (revision !== passwordResetRevision || !loginScreen.open || passwordResetScreen.hidden) return;
   target.reset();
   target.hidden = true;
+  form("password-reset-request").hidden = true;
   message("Mật khẩu đã được đặt lại. Bạn có thể đăng nhập bằng mật khẩu mới.");
-  history.replaceState(null, "", location.pathname + location.search);
   passwordResetToken = "";
 });
 
@@ -1319,6 +1335,8 @@ $("#show-login-password").addEventListener("click", () => {
   $("#show-login-password").setAttribute("aria-pressed", String(visible));
 });
 loginScreen.addEventListener("close", () => {
+  ++passwordResetRevision;
+  passwordResetToken = "";
   form("login-form").reset();
   loginMode(false);
 });
@@ -1329,14 +1347,16 @@ $("#forgot-password").addEventListener("click", () => {
   $("#password-reset-close").hidden = false;
   form("password-reset-request").reset();
   form("password-reset-complete").reset();
+  form("password-reset-request").querySelector('button[type="submit"]').textContent = "Gửi mã xác nhận";
   $("#password-reset-title").textContent = "Quên mật khẩu";
-  $("#password-reset-hint").textContent = "Nhập email đã đăng ký để nhận liên kết khôi phục mật khẩu.";
+  $("#password-reset-hint").textContent = "Nhập email đã đăng ký để nhận mã xác nhận.";
   $("#password-reset-request").hidden = false;
   $("#password-reset-complete").hidden = true;
   $("#password-reset-notice").hidden = true;
   form("password-reset-request").elements.email.focus();
 });
 $("#password-reset-close").addEventListener("click", () => {
+  ++passwordResetRevision;
   passwordResetScreen.hidden = true;
   form("login-form").hidden = false;
   $("#login-home").hidden = false;
@@ -1589,6 +1609,8 @@ if (resetLink) {
   $("#password-reset-close").hidden = false;
   $("#password-reset-title").textContent = "Tạo mật khẩu mới";
   $("#password-reset-hint").textContent = "Đặt mật khẩu mới cho tài khoản của bạn.";
+  $("#password-reset-code-label").hidden = true;
+  form("password-reset-complete").elements.code.required = false;
   $("#password-reset-request").hidden = true;
   $("#password-reset-complete").hidden = false;
   loginScreen.showModal();

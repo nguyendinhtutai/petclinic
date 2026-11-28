@@ -104,10 +104,12 @@ class ClinicLogin {
     record GoogleProfileRequired(String email, String displayName) {}
     record PasswordResetRequest(@NotBlank @Email @Size(max = 254) String email, ClinicRole role) {}
     record PasswordResetCompletion(@NotBlank @Size(max = 128) String token,
-                                   @NotBlank @Pattern(regexp = "(?=.*[a-zA-Z])(?=.*[0-9]).{6,128}") String password) {}
-    record PasswordResetIssue(String email, String tokenHash, ClinicRole role) {}
+                                   @NotBlank @Pattern(regexp = "(?=.*[a-zA-Z])(?=.*[0-9]).{6,128}") String password,
+                                   @Pattern(regexp = "[0-9]{6}") String code) {}
+    record PasswordResetChallenge(String token) {}
+    record PasswordResetIssue(String email, String tokenHash, ClinicRole role, String codeHash) {}
     record PasswordResetTarget(String email, String displayName) {}
-    record PasswordResetToken(String tokenHash, String passwordHash) {}
+    record PasswordResetToken(String tokenHash, String passwordHash, String codeHash) {}
     record InternalGoogleRegistration(String subject, String email, String displayName, String phone, String address, ClinicRole role) {}
     record InternalGoogleLink(String username, String passwordHash, Long ownerId, String email,
                               String subject, String displayName, ClinicRole role) {}
@@ -289,19 +291,21 @@ class ClinicLogin {
     }
 
     @PostMapping(path = "/password-reset", consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody PasswordResetRequest input) throws IOException {
+    ResponseEntity<PasswordResetChallenge> requestPasswordReset(@Valid @RequestBody PasswordResetRequest input) throws IOException {
         if (smtpHost.isBlank() || mailFrom.isBlank() || mailSender == null)
             throw new ApiException(503, "EMAIL_NOT_CONFIGURED", "Dịch vụ gửi email chưa được cấu hình.");
         byte[] random = new byte[32];
         SECURE_RANDOM.nextBytes(random);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
-        String tokenHash = sha256(token);
+        String code = String.format(Locale.ROOT, "%06d", SECURE_RANDOM.nextInt(1_000_000));
+        var response = ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PasswordResetChallenge(token));
         var role = input.role() == null ? ClinicRole.CUSTOMER : input.role();
-        var issue = new PasswordResetIssue(input.email().strip().toLowerCase(Locale.ROOT), tokenHash, role);
+        var issue = new PasswordResetIssue(input.email().strip().toLowerCase(Locale.ROOT), sha256("otp:" + token),
+                role, sha256(token + ":" + code));
         var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/issue", HttpMethod.POST,
                 MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(issue));
         if (result.getStatusCode().value() == 404 || result.getStatusCode().value() == 429)
-            return ResponseEntity.noContent().build();
+            return response;
         if (result.getStatusCode().value() != 200)
             throw new ApiException(503, "RESET_UNAVAILABLE", "Không thể xử lý yêu cầu đặt lại mật khẩu.");
         var target = json.readValue(result.getBody(), PasswordResetTarget.class);
@@ -310,26 +314,31 @@ class ClinicLogin {
         mail.setTo(target.email());
         mail.setSubject("Đặt lại mật khẩu PetClinic");
         mail.setText("Xin chào " + target.displayName() + ",\n\n"
-                + "Mở liên kết sau để đặt lại mật khẩu. Liên kết chỉ dùng một lần và hết hạn sau 15 phút:\n"
-                + publicBaseUrl + "/#reset=" + token + (role == ClinicRole.SHOP ? "&role=SHOP" : "") + "\n\n"
+                + "Mã xác nhận của bạn là: " + code + "\n"
+                + "Nhập mã tại trang đặt lại mật khẩu PetClinic. Mã dùng một lần và hết hạn sau 15 phút.\n"
+                + publicBaseUrl + "\n\n"
                 + "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.");
         try {
             mailSender.send(mail);
         } catch (MailException error) {
             LOG.error("Password-reset email delivery failed.");
-            throw new ApiException(503, "EMAIL_DELIVERY_FAILED", "Không gửi được email đặt lại mật khẩu. Vui lòng thử lại sau.");
         }
-        return ResponseEntity.noContent().build();
+        return response;
     }
 
     @PostMapping(path = "/password-reset/complete", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> completePasswordReset(@Valid @RequestBody PasswordResetCompletion input) throws JsonProcessingException {
-        var update = new PasswordResetToken(sha256(input.token()), LoginAccount.hash(input.password()));
-        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/complete", HttpMethod.POST,
+        boolean withCode = input.code() != null;
+        String tokenHash = sha256(withCode ? "otp:" + input.token() : input.token());
+        String codeHash = withCode ? sha256(input.token() + ":" + input.code()) : null;
+        var update = new PasswordResetToken(tokenHash, LoginAccount.hash(input.password()), codeHash);
+        String path = withCode ? "/password-reset/verify-code" : "/password-reset/complete";
+        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + path, HttpMethod.POST,
                 MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(update));
         if (result.getStatusCode().value() == 204) return ResponseEntity.noContent().build();
         if (result.getStatusCode().value() == 400 || result.getStatusCode().value() == 404)
-            throw ApiException.invalid("Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
+            throw ApiException.invalid(withCode ? "Mã xác nhận không đúng, đã hết hạn hoặc đã vượt số lần thử."
+                    : "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
         throw new ApiException(503, "RESET_UNAVAILABLE", "Không thể đặt lại mật khẩu. Vui lòng thử lại sau.");
     }
 

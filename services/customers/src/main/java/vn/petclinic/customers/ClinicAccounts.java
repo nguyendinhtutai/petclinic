@@ -38,10 +38,12 @@ class ClinicAccounts {
     record Account(String passwordHash, Long ownerId, boolean approved, String username, String email,
                    String displayName, String googleSubject, String phone, String workspaceKey) {}
     record ResetIssue(@NotBlank @Email @Size(max = 254) String email,
-                      @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash, Role role) {}
+                      @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash, Role role,
+                      @Pattern(regexp = "[a-f0-9]{64}") String codeHash) {}
     record ResetTarget(String email, String displayName) {}
     record ResetCompletion(@NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash,
-                           @NotBlank @Size(max = 120) String passwordHash) {}
+                           @NotBlank @Size(max = 120) String passwordHash,
+                           @Pattern(regexp = "[a-f0-9]{64}") String codeHash) {}
 
     private final JdbcTemplate database;
 
@@ -227,38 +229,54 @@ class ClinicAccounts {
                 """, Integer.class, role, target[0]);
         if (recent != null && recent >= 3) throw new ApiException(429, "RESET_RATE_LIMIT", "Vui lòng thử lại sau.");
         database.update("""
-                INSERT INTO clinic_password_reset_tokens (token_hash, role, username, expires_at)
-                VALUES (?, ?, ?, ?)
-                """, input.tokenHash(), role, target[0], OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(15));
+                INSERT INTO clinic_password_reset_tokens (token_hash, role, username, expires_at, code_hash)
+                VALUES (?, ?, ?, ?, ?)
+                """, input.tokenHash(), role, target[0], OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(15), input.codeHash());
         return ResponseEntity.ok(new ResetTarget(email, target[1]));
     }
 
     @PostMapping("/password-reset/complete")
     @Transactional
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void completePasswordReset(@Valid @RequestBody ResetCompletion input) {
+    ResponseEntity<Void> completePasswordReset(@Valid @RequestBody ResetCompletion input) {
+        return redeemPasswordReset(input.tokenHash(), input.passwordHash(), null);
+    }
+
+    @PostMapping("/password-reset/verify-code")
+    @Transactional
+    ResponseEntity<Void> verifyPasswordResetCode(@Valid @RequestBody ResetCompletion input) {
+        if (input.codeHash() == null) return ResponseEntity.badRequest().build();
+        return redeemPasswordReset(input.tokenHash(), input.passwordHash(), input.codeHash());
+    }
+
+    private ResponseEntity<Void> redeemPasswordReset(String tokenHash, String passwordHash, String codeHash) {
         var account = database.query("""
                 SELECT a.role, a.username FROM clinic_accounts a JOIN clinic_password_reset_tokens t
                     ON a.role = t.role AND a.username = t.username
                 WHERE t.token_hash = ? AND t.expires_at > now() AND t.used_at IS NULL
                 FOR UPDATE OF a
-                """, (row, index) -> new String[]{row.getString(1), row.getString(2)}, input.tokenHash()).stream().findFirst()
-                .orElseThrow(ClinicAccounts::invalidReset);
+                """, (row, index) -> new String[]{row.getString(1), row.getString(2)}, tokenHash).stream().findFirst();
+        if (account.isEmpty()) return ResponseEntity.badRequest().build();
         int redeemed = database.update("""
                 UPDATE clinic_password_reset_tokens SET used_at = now()
-                WHERE token_hash = ? AND expires_at > now() AND used_at IS NULL
-                """, input.tokenHash());
-        if (redeemed != 1) throw invalidReset();
+                WHERE token_hash = ? AND expires_at > now() AND used_at IS NULL AND failed_attempts < 5
+                    AND code_hash IS NOT DISTINCT FROM CAST(? AS varchar)
+                """, tokenHash, codeHash);
+        if (redeemed != 1) {
+            if (codeHash != null) database.update("""
+                    UPDATE clinic_password_reset_tokens SET failed_attempts = failed_attempts + 1
+                    WHERE token_hash = ? AND expires_at > now() AND used_at IS NULL
+                        AND code_hash IS NOT NULL AND failed_attempts < 5
+                    """, tokenHash);
+            return ResponseEntity.badRequest().build();
+        }
+        String[] target = account.get();
         database.update("UPDATE clinic_accounts SET password_hash = ? WHERE role = ? AND username = ?",
-                input.passwordHash(), account[0], account[1]);
+                passwordHash, target[0], target[1]);
         database.update("""
                 UPDATE clinic_password_reset_tokens SET used_at = now()
                 WHERE role = ? AND username = ? AND used_at IS NULL
-                """, account[0], account[1]);
-    }
-
-    private static ApiException invalidReset() {
-        return ApiException.invalid("Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
+                """, target[0], target[1]);
+        return ResponseEntity.noContent().build();
     }
 
     private static Account account(java.sql.ResultSet row, int index) throws java.sql.SQLException {

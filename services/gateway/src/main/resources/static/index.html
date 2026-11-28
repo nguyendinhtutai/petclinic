@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=petclinic-qr-invoices">
-  <script type="module" src="/app.js?v=shop-google-recovery"></script>
+  <script type="module" src="/app.js?v=email-reset-code"></script>
 </head>
 <body>
   <header class="top">
@@ -302,13 +302,17 @@
         <div class="login-heading">
           <h2 id="password-reset-title">Quên mật khẩu</h2>
         </div>
-        <p id="password-reset-hint">Nhập email đã đăng ký để nhận liên kết khôi phục mật khẩu.</p>
+        <p id="password-reset-hint">Nhập email đã đăng ký để nhận mã xác nhận.</p>
         <p id="password-reset-notice" role="status" aria-live="polite" hidden></p>
         <form id="password-reset-request" class="password-reset-form">
           <label>Email đã đăng ký<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
-          <button type="submit">Gửi liên kết đặt lại</button>
+          <button type="submit">Gửi mã xác nhận</button>
         </form>
         <form id="password-reset-complete" class="password-reset-form" hidden>
+          <label id="password-reset-code-label">Mã xác nhận
+            <input name="code" type="text" inputmode="numeric" minlength="6" maxlength="6"
+              pattern="[0-9]{6}" autocomplete="one-time-code">
+          </label>
           <label>Mật khẩu mới
             <input name="password" type="password" minlength="6" maxlength="128"
               pattern="(?=.*[A-Za-z])(?=.*[0-9]).{6,128}" autocomplete="new-password" required>

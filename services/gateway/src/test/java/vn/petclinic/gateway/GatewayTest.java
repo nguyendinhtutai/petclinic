@@ -316,4 +316,47 @@ class GatewayTest {
                         .content("{\"token\":\"one-time-token\",\"password\":\"Pet12345\"}"))
                 .andExpect(status().isNoContent());
     }
+
+    @Test
+    void emailsCodeAndReturnsOnlyAnOpaqueChallengeForAnyAddress() throws Exception {
+        var mail = mock(org.springframework.mail.javamail.JavaMailSender.class);
+        var json = new ObjectMapper();
+        var login = new ClinicLogin("", "", "", "", 0, upstream, json, "http://customers",
+                "", "https://petclinic.example.com", "support@example.com", "smtp.example.com", "", mail);
+        var reset = MockMvcBuilders.standaloneSetup(login).setControllerAdvice(new ApiAdvice()).build();
+        String issue = "/api/internal/clinic-accounts/password-reset/issue";
+        when(upstream.exchange(eq("http://customers"), eq(issue), eq(HttpMethod.POST),
+                eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.ok("""
+                        {"email":"shop@example.com","displayName":"Example Shop"}
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .thenReturn(ResponseEntity.notFound().build());
+        var response = reset.perform(post("/api/auth/password-reset").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"role":"SHOP","email":"shop@example.com"}
+                            """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").doesNotExist()).andReturn().getResponse();
+        var sent = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        verify(mail).send(sent.capture());
+        var message = sent.getValue();
+        org.assertj.core.api.Assertions.assertThat(message.getTo()).containsExactly("shop@example.com");
+        var code = java.util.regex.Pattern.compile("(?m): ([0-9]{6})$").matcher(message.getText());
+        org.assertj.core.api.Assertions.assertThat(code.find()).isTrue();
+        String token = json.readTree(response.getContentAsByteArray()).get("token").asText();
+        when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/password-reset/verify-code"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.noContent().build());
+        reset.perform(post("/api/auth/password-reset/complete").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"token":"%s","code":"%s","password":"NewPass123"}
+                            """.formatted(token, code.group(1))))
+                .andExpect(status().isNoContent());
+        reset.perform(post("/api/auth/password-reset").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"role":"CUSTOMER","email":"unknown@example.com"}
+                            """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.code").doesNotExist());
+        verifyNoMoreInteractions(mail);
+    }
 }
