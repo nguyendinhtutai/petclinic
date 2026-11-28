@@ -282,6 +282,8 @@ h2 { font-size: 1.2rem; margin-bottom: .65rem; }
   color: #71819a;
 }
 .password-visibility:hover:not(:disabled) { background: #eef2f6; }
+.password-visibility-slash { display: none; }
+.password-visibility[aria-pressed="true"] .password-visibility-slash { display: inline; }
 .password-visibility svg {
   width: 1.2rem;
   fill: none;
