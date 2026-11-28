@@ -85,8 +85,10 @@ function value(target, name) {
   return target.elements.namedItem(name).value;
 }
 
-function today() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+const clinicDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+
+function today(offset = 0) {
+  return clinicDate.format(new Date(Date.now() + offset * 86_400_000));
 }
 
 const dateTime = new Intl.DateTimeFormat("vi-VN", {
@@ -459,14 +461,29 @@ function invalidateSlots() {
 async function appointmentHistory() {
   const current = ++appointmentVersion;
   const target = $("#appointment-list");
+  const notice = $("#appointment-day-status");
   const filter = form("appointment-filter");
   if (!filter.elements.date.value) filter.elements.date.value = today();
-  const history = await api("/appointments?" + filters(filter));
+  const query = filters(filter);
+  const date = query.get("date").split("-").reverse().join("/");
+  notice.textContent = "Đang tải lịch ngày " + date + "…";
+  target.replaceChildren();
+  $("#appointment-timeline").replaceChildren();
+  let history;
+  try {
+    history = await api("/appointments?" + query);
+  } catch (error) {
+    if (current === appointmentVersion) notice.textContent = "Không tải được lịch ngày " + date + ". " + error.message;
+    return;
+  }
   if (current !== appointmentVersion) return;
+  notice.textContent = history.length
+    ? date + " · " + history.length + " lịch hẹn"
+    : "Không có lịch hẹn phù hợp ngày " + date + ".";
   renderAppointmentTimeline(history);
   target.replaceChildren();
   for (const [status, label] of Object.entries(statuses)) {
-    if (filter.elements.status.value && filter.elements.status.value !== status) continue;
+    if (query.has("status") && query.get("status") !== status) continue;
     const group = element("section", undefined, "appointment-group");
     group.id = "appointment-group-" + status;
     const list = element("div", undefined, "records appointment-record");
@@ -493,7 +510,12 @@ async function appointmentHistory() {
         return;
       }
       invalidateSlots();
+      const fields = filter.elements;
+      fields.date.value = clinicDate.format(new Date(updated.startTime));
+      if (fields.status.value && fields.status.value !== updated.status) fields.status.value = updated.status;
+      if (fields.vetId.value && Number(fields.vetId.value) !== updated.vetId) fields.vetId.value = String(updated.vetId);
       await appointmentHistory();
+      $("#appointment-" + updated.id)?.scrollIntoView({ block: "nearest" });
       message(result);
     });
     if (booking.status === "BOOKED") actions.append(update("CONFIRMED", "Xác nhận", "Đã xác nhận lịch hẹn."));
@@ -504,6 +526,7 @@ async function appointmentHistory() {
       actions.append(cancel);
     }
     const heading = element("div", undefined, "appointment-heading");
+    heading.id = "appointment-" + booking.id;
     heading.append(...entry);
     const row = [heading];
     if (booking.details) row.push(detailDisclosure("shop-appointments", [], (target) => target.append(bookingDetails(booking.details))));
@@ -1107,6 +1130,7 @@ async function loadCustomerReminders(pets) {
       ? "Hôm nay" : "Sắp tới";
     item.append(element("span", label, "customer-reminder-tag"),
       element("strong", pet.name),
+      element("span", statuses[appointment.status], "state"),
       element("p", dateTime.format(new Date(appointment.startTime))));
     if (appointment.branch) item.append(element("p", branchLabel(appointment.branch)));
     item.append(action("Mở lịch", async () => {
@@ -1141,6 +1165,7 @@ async function scrollCustomerTo(id) {
     await loadCustomerPrices();
   }
   if (viewId === "customer-invoices") await loadCustomerInvoices();
+  if (viewId === "customer-appointments") await customerHistory();
   const target = document.getElementById(id === "customer-pets-panel" ? id : viewId);
   target.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -1704,6 +1729,13 @@ onSubmit("pet-add", async (target) => {
 });
 onSubmit("pet-search", (target) => showPet(value(target, "code")));
 onSubmit("appointment-filter", appointmentHistory);
+form("appointment-filter").addEventListener("change", () => run(appointmentHistory));
+for (const [id, offset] of [["appointment-today", 0], ["appointment-tomorrow", 1]]) {
+  $("#" + id).addEventListener("click", () => {
+    form("appointment-filter").elements.date.value = today(offset);
+    run(appointmentHistory);
+  });
+}
 onSubmit("invoice-filter", loadInvoices);
 onSubmit("service-add", async (target) => {
   const added = await api("/prices", { method: "POST", body: priceInput(target) });
@@ -1752,9 +1784,14 @@ onSubmit("booking", async (target) => {
   const startTime = value(target, "startTime");
   if (!startTime) return;
   try {
-    await api("/appointments", { method: "POST", body: {
+    const created = await api("/appointments", { method: "POST", body: {
       petId: Number(value(target, "petId")), vetId: Number(value(target, "vetId")), startTime
     } });
+    const filter = form("appointment-filter");
+    filter.elements.date.value = clinicDate.format(new Date(created.startTime));
+    if (filter.elements.status.value && filter.elements.status.value !== created.status) filter.elements.status.value = created.status;
+    if (filter.elements.vetId.value && Number(filter.elements.vetId.value) !== created.vetId)
+      filter.elements.vetId.value = String(created.vetId);
     message("Đã đặt lịch thành công.");
     await Promise.allSettled([slots(), appointmentHistory()]);
   } catch (error) {

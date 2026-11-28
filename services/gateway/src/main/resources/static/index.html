@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=daily-clinic-workspace">
-  <script type="module" src="/app.js?v=daily-clinic-workspace"></script>
+  <script type="module" src="/app.js?v=appointment-day-sync"></script>
 </head>
 <body>
   <header class="top">
@@ -654,7 +654,10 @@
           <label>Bác sĩ<select name="vetId"></select></label>
           <label>Trạng thái<select name="status"><option value="">Tất cả</option><option value="BOOKED">Chờ xác nhận</option><option value="CONFIRMED">Đã xác nhận</option><option value="COMPLETED">Đã khám</option><option value="CANCELLED">Đã hủy</option></select></label>
           <button>Lọc lịch</button>
+          <button type="button" class="secondary" id="appointment-today">Hôm nay</button>
+          <button type="button" class="secondary" id="appointment-tomorrow">Ngày mai</button>
         </form>
+        <p id="appointment-day-status" role="status"></p>
         <section aria-label="Khung giờ trong ngày">
           <h3>Khung giờ trong ngày</h3>
           <div id="appointment-timeline" class="appointment-timeline"></div>
