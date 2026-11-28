@@ -10,4 +10,5 @@ public class ServicePrice {
     Long id;
     String name;
     long unitPrice;
+    boolean archived;
 }

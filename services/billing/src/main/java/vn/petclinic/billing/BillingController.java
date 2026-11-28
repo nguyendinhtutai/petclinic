@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
@@ -28,7 +29,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-interface Prices extends JpaRepository<ServicePrice, Long> {}
+interface Prices extends JpaRepository<ServicePrice, Long> {
+    List<ServicePrice> findByArchivedFalse(Sort sort);
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from ServicePrice p where p.id = :id")
+    java.util.Optional<ServicePrice> lockById(long id);
+}
 interface Invoices extends JpaRepository<Invoice, Long> {
     boolean existsByVisitId(long visitId);
 
@@ -93,7 +100,7 @@ class BillingController {
 
     @GetMapping("/prices")
     List<PriceView> prices() {
-        return prices.findAll(Sort.by("id")).stream()
+        return prices.findByArchivedFalse(Sort.by("id")).stream()
                 .map(price -> new PriceView(price.id, price.name, price.unitPrice)).toList();
     }
 
@@ -110,10 +117,19 @@ class BillingController {
     @Transactional
     @PutMapping("/prices/{id}")
     PriceView updatePrice(@PathVariable @Positive long id, @Valid @RequestBody PriceInput input) {
-        var price = prices.findById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy dịch vụ trong bảng giá."));
+        var price = prices.lockById(id).filter(item -> !item.archived)
+                .orElseThrow(() -> ApiException.missing("Không tìm thấy dịch vụ trong bảng giá."));
         price.name = input.name().strip();
         price.unitPrice = input.unitPrice();
         return new PriceView(price.id, price.name, price.unitPrice);
+    }
+
+    @Transactional
+    @DeleteMapping("/prices/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void removePrice(@PathVariable @Positive long id) {
+        var price = prices.lockById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy dịch vụ trong bảng giá."));
+        price.archived = true;
     }
 
     @Transactional
@@ -171,7 +187,8 @@ class BillingController {
         invoice.createdAt = Instant.now();
 
         var catalog = new HashMap<Long, ServicePrice>();
-        prices.findAllById(input.items().stream().map(LineInput::priceId).distinct().toList())
+        prices.findAllById(input.items().stream().map(LineInput::priceId).distinct().toList()).stream()
+                .filter(price -> !price.archived)
                 .forEach(price -> catalog.put(price.id, price));
         for (var inputLine : input.items()) {
             var price = catalog.get(inputLine.priceId());

@@ -50,6 +50,13 @@ class BillingTest {
         });
         mvc.perform(request()).andExpect(status().isCreated()).andExpect(jsonPath("$.total").value(300000))
                 .andExpect(jsonPath("$.items[0].unitPrice").value(150000));
+
+        when(prices.lockById(1L)).thenReturn(Optional.of(price));
+        mvc.perform(delete("/api/prices/1")).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/prices/1")).andExpect(status().isNoContent());
+        assertThat(price.archived).isTrue();
+        mvc.perform(request()).andExpect(status().isNotFound());
+        verify(invoices, times(1)).saveAndFlush(any(Invoice.class));
     }
 
     @Test
@@ -58,7 +65,7 @@ class BillingTest {
         price.id = 4L;
         price.name = "Siêu âm";
         price.unitPrice = 300000;
-        when(prices.findById(4L)).thenReturn(Optional.of(price));
+        when(prices.lockById(4L)).thenReturn(Optional.of(price));
 
         mvc.perform(put("/api/prices/4").contentType("application/json")
                         .content("""

@@ -39,6 +39,7 @@ let qrUrl;
 let selectionVersion = 0;
 let loadVersion = 0;
 const billingPrices = new Map();
+let deletingPrice = false;
 let pendingPaymentQr;
 let paymentQrVersion = 0;
 
@@ -525,6 +526,9 @@ async function loadBilling() {
   options(form("invoice-filter").elements.petId, pets, (pet) => pet.name + " · " + pet.petCode, "Tất cả");
   billingPrices.clear();
   for (const price of prices) billingPrices.set(price.id, price);
+  for (const input of $("#prices").querySelectorAll("input[data-price-id]")) {
+    if (!billingPrices.has(Number(input.dataset.priceId))) input.closest("tr").remove();
+  }
   renderPrices();
   $("#payment-qr-form").hidden = false;
   $("#payment-qr-edit").hidden = false;
@@ -540,11 +544,27 @@ function renderPrices() {
   const selected = new Set([...$("#prices").querySelectorAll("input")].map((input) => Number(input.dataset.priceId)));
   options(select, [...billingPrices.values()].filter((price) => !selected.has(price.id)),
     (price) => price.name + " · " + currency.format(price.unitPrice));
-  $("#invoice-service-add").disabled = !select.value || selected.size >= 100;
+  $("#invoice-service-add").disabled = deletingPrice || !select.value || selected.size >= 100;
+  $("#invoice-service-delete").disabled = deletingPrice || !select.value;
   showTotal();
 }
 
 $("#invoice-service").addEventListener("change", renderPrices);
+$("#invoice-service-delete").addEventListener("click", () => run(async () => {
+  const price = billingPrices.get(Number($("#invoice-service").value));
+  if (!price || deletingPrice || !window.confirm("Xóa “" + price.name + "” khỏi bảng giá? Hóa đơn đã lập vẫn giữ dịch vụ này.")) return;
+  deletingPrice = true;
+  renderPrices();
+  try {
+    await api("/prices/" + price.id, { method: "DELETE" });
+    billingPrices.delete(price.id);
+    message("Đã xóa dịch vụ khỏi bảng giá.");
+  } finally {
+    deletingPrice = false;
+    renderPrices();
+    $("#invoice-service").focus();
+  }
+}));
 $("#invoice-service-add").addEventListener("click", () => {
   const price = billingPrices.get(Number($("#invoice-service").value));
   if (!price) return;
