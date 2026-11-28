@@ -35,6 +35,9 @@ class InvoicePdf {
             document.add(new Paragraph("HÓA ĐƠN PHÒNG KHÁM THÚ Y", title));
             document.add(new Paragraph("Mã hóa đơn: " + invoice.id() + "  |  Lượt khám: " + invoice.visitId(), text));
             document.add(new Paragraph("Chủ nuôi: " + invoice.ownerName() + "  |  Thú cưng: " + invoice.petName(), text));
+            String branchName = invoice.branchName() == null ? "Phòng khám chính" : invoice.branchName();
+            String location = invoice.branchAddress() == null ? branchName : branchName + " · " + invoice.branchAddress();
+            document.add(new Paragraph("Cơ sở khám: " + location, text));
             var date = invoice.createdAt().atOffset(ZoneOffset.ofHours(7))
                     .format(DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm"));
             document.add(new Paragraph("Ngày lập: " + date, text));

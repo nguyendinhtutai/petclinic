@@ -32,15 +32,18 @@ class AppointmentsController {
                           @NotBlank @Size(max = 120) String petBreed,
                           @NotBlank @Size(max = 120) String specialty,
                           @NotBlank @Size(max = 1000) String petCondition) {}
+    record VisitInput(long petId, LocalDate visitDate, String description) {}
+    record SavedVisit(long id) {}
     record StatusChange(@NotNull Appointment.Status status) {}
     record Slot(OffsetDateTime startTime, OffsetDateTime endTime, boolean available) {}
     record View(long id, long petId, long vetId, OffsetDateTime startTime,
-                OffsetDateTime endTime, Appointment.Status status, BookingDetails details) {
-        View(Appointment value) {
+                OffsetDateTime endTime, Appointment.Status status, BookingDetails details, Long visitId) {
+        View(Appointment value) { this(value, null); }
+        View(Appointment value, Long visitId) {
             this(value.id, value.petId, value.vetId, value.startTime.withOffsetSameInstant(CLINIC_ZONE),
                     value.endTime.withOffsetSameInstant(CLINIC_ZONE), value.status,
                     value.ownerName == null ? null : new BookingDetails(value.ownerName, value.contactPhone,
-                            value.petBreed, value.specialty, value.petCondition));
+                            value.petBreed, value.specialty, value.petCondition), visitId);
         }
     }
 
@@ -48,14 +51,17 @@ class AppointmentsController {
     private final Upstream upstream;
     private final String customers;
     private final String vets;
+    private final String visits;
 
     AppointmentsController(AppointmentRepository appointments, Upstream upstream,
                            @Value("${clinic.customers-url}") String customers,
-                           @Value("${clinic.vets-url}") String vets) {
+                           @Value("${clinic.vets-url}") String vets,
+                           @Value("${clinic.visits-url}") String visits) {
         this.appointments = appointments;
         this.upstream = upstream;
         this.customers = customers;
         this.vets = vets;
+        this.visits = visits;
     }
 
     @GetMapping
@@ -146,18 +152,28 @@ class AppointmentsController {
     @PatchMapping("/{id}")
     View update(@PathVariable @Positive long id, @Valid @RequestBody StatusChange input) {
         var appointment = appointments.lockById(id).orElseThrow(() -> ApiException.missing("Không tìm thấy lịch hẹn."));
-        if (appointment.status == input.status()) return new View(appointment);
+        if (appointment.status == input.status() && input.status() != Appointment.Status.COMPLETED) return new View(appointment);
         boolean active = appointment.status == Appointment.Status.BOOKED || appointment.status == Appointment.Status.CONFIRMED;
         boolean allowed = switch (input.status()) {
             case CONFIRMED -> appointment.status == Appointment.Status.BOOKED;
-            case COMPLETED, CANCELLED -> active;
+            case COMPLETED -> active || appointment.status == Appointment.Status.COMPLETED;
+            case CANCELLED -> active;
             case BOOKED -> false;
         };
         if (!allowed) {
             throw ApiException.invalid("Không thể chuyển sang trạng thái lịch hẹn này.");
         }
+        Long visitId = null;
+        if (input.status() == Appointment.Status.COMPLETED) {
+            var date = appointment.startTime.withOffsetSameInstant(CLINIC_ZONE).toLocalDate();
+            if (date.isAfter(LocalDate.now(CLINIC_ZONE))) throw ApiException.invalid("Chưa đến ngày khám.");
+            String description = appointment.petCondition == null || appointment.petCondition.isBlank()
+                    ? "Khám theo lịch hẹn #" + id : appointment.petCondition;
+            visitId = upstream.put(visits, "/api/visits/internal/for-appointment/" + id,
+                    new VisitInput(appointment.petId, date, description), SavedVisit.class).id();
+        }
         appointment.status = input.status();
-        return new View(appointment);
+        return new View(appointment, visitId);
     }
 
     private static ApiException conflict(String constraint) {

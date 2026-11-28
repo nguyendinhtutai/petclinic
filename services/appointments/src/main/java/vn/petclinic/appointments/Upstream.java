@@ -51,8 +51,17 @@ class Upstream {
     }
 
     <T> T get(String base, String path, Class<T> type) {
+        return read(client.get().uri(URI.create(base + path)), type);
+    }
+
+    <T> T put(String base, String path, Object payload, Class<T> type) {
+        return read(client.put().uri(URI.create(base + path))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(payload), type);
+    }
+
+    private static <T> T read(RestClient.RequestHeadersSpec<?> request, Class<T> type) {
         try {
-            T result = client.get().uri(URI.create(base + path)).retrieve().body(type);
+            T result = request.retrieve().body(type);
             if (result == null) throw unavailable();
             return result;
         } catch (RestClientResponseException error) {

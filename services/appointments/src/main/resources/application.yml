@@ -3,6 +3,7 @@ server:
 clinic:
   api-key: ${API_KEY}
   customers-url: ${CUSTOMERS_URL}
+  visits-url: ${VISITS_URL:http://visits:8082}
   vets-url: ${VETS_URL}
 spring:
   datasource:

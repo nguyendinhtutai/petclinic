@@ -15,6 +15,8 @@ public class Invoice {
     Long petId;
     String ownerName;
     String petName;
+    String branchName;
+    String branchAddress;
     Instant createdAt;
     long total;
     boolean paid;

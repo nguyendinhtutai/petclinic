@@ -146,7 +146,7 @@ class GatewayTest {
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(11))
                 .andExpect(jsonPath("$[0].status").value("BOOKED"));
         mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/customer/pets/PET-000009/invoices").session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/customer/pets/PET-000009/invoices?date=2026-11-26").session(session)).andExpect(status().isNotFound());
         var json = new ObjectMapper();
         when(upstream.get("http://billing", "/api/invoices/4/for-pet/1", com.fasterxml.jackson.databind.JsonNode.class))
                 .thenReturn(json.createObjectNode().put("paid", false));

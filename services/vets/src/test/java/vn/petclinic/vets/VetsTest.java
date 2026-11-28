@@ -18,9 +18,10 @@ class VetsTest {
         });
 
         var result = new VetsController(repository).create(
-                new VetsController.VetInput("  An Nguyễn  ", List.of(" Nội khoa ", "Da liễu")));
+                new VetsController.VetInput("  An Nguyễn  ", List.of(" Nội khoa ", "Da liễu"), null, "Giờ khám theo lịch"));
 
         assertThat(result.id()).isEqualTo(5L);
+        assertThat(result.caption()).isEqualTo("Giờ khám theo lịch");
         assertThat(result.name()).isEqualTo("An Nguyễn");
         assertThat(result.specialties()).containsExactly("Da liễu", "Nội khoa");
     }
@@ -36,13 +37,13 @@ class VetsTest {
         when(repository.saveAndFlush(vet)).thenReturn(vet);
         var controller = new VetsController(repository);
 
-        var result = controller.update(1L, new VetsController.VetInput("  Vũ Mai  ", List.of("Da liễu")));
+        var result = controller.update(1L, new VetsController.VetInput("  Vũ Mai  ", List.of("Da liễu"), null, null));
 
         assertThat(result.name()).isEqualTo("Vũ Mai");
         assertThat(result.specialties()).containsExactly("Da liễu");
         when(repository.findById(9L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> controller.update(9L,
-                new VetsController.VetInput("Missing", List.of("Nội khoa"))))
+                new VetsController.VetInput("Missing", List.of("Nội khoa"), null, null)))
                 .isInstanceOf(ApiException.class).hasMessage("Không tìm thấy bác sĩ.");
     }
 

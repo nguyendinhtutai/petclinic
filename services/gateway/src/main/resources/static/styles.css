@@ -2521,3 +2521,18 @@ body.shop-dashboard-active > .top { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .vet-card, .vet-card-portrait img { transition: none; }
 }
+
+.appointment-timeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); gap: .4rem; margin-bottom: 1rem; }
+.appointment-timeline a, .appointment-timeline span { display: grid; padding: .45rem; border: 1px solid var(--line); border-radius: .5rem; text-align: center; }
+.appointment-timeline a { background: var(--mint); }
+.appointment-timeline small { font-variant-numeric: tabular-nums; }
+.appointment-group { margin-block: 1.25rem; }
+.appointment-record.records .record { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+.appointment-heading { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
+.appointment-footer { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; }
+.appointment-footer .cancel-appointment { margin-inline-start: auto; }
+.appointment-record .detail-disclosure { width: 100%; }
+#service-edit-dialog { max-width: min(28rem, calc(100% - 2rem)); border: 1px solid var(--line); border-radius: .8rem; padding: 1.25rem; }
+
+.vet-card-figure { margin: 0; min-width: 0; }
+.vet-portrait-caption { margin: 0; padding: .4rem; overflow-wrap: anywhere; }

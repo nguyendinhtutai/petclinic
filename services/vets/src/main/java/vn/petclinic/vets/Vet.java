@@ -10,6 +10,8 @@ public class Vet {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;
     String name;
+    String portrait;
+    String caption;
     @ElementCollection
     @CollectionTable(name = "vet_specialties", joinColumns = @JoinColumn(name = "vet_id"))
     @Column(name = "specialty")

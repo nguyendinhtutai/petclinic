@@ -105,11 +105,22 @@ class GatewayController {
     ResponseEntity<byte[]> proxy(@PathVariable String resource, HttpServletRequest request) throws IOException {
         var destination = routes.get(resource);
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (!PROXY_PATH.matcher(path).matches()) throw ApiException.missing("Không tìm thấy đường dẫn.");
+        if (!PROXY_PATH.matcher(path).matches() || path.startsWith("/api/visits/internal/"))
+            throw ApiException.missing("Không tìm thấy đường dẫn.");
         if (request.getQueryString() != null) path += "?" + request.getQueryString();
         var method = HttpMethod.valueOf(request.getMethod());
         var target = path;
         var body = request.getInputStream().readAllBytes();
+        if (HttpMethod.POST.equals(method) && target.matches("/api/invoices/?(?:\\?.*)?")
+                && ClinicSession.current(request) != null) {
+            var input = json.readTree(body);
+            if (!(input instanceof com.fasterxml.jackson.databind.node.ObjectNode invoice))
+                throw ApiException.invalid("Dữ liệu hóa đơn không hợp lệ.");
+            var branch = shopBranch(request);
+            invoice.put("branchName", branch.name());
+            invoice.put("branchAddress", branch.address());
+            return write(billing, "/api/invoices", HttpMethod.POST, invoice);
+        }
         var result = destination.call(HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method),
                 () -> upstream.exchange(destination.base, target, method, request.getContentType(), body));
         return ResponseEntity.status(result.getStatusCode()).headers(result.getHeaders())
@@ -302,26 +313,75 @@ class GatewayController {
         return write(appointments, "/api/appointments/" + id, HttpMethod.PATCH, new StatusChange("CANCELLED"));
     }
 
+    record CustomerInvoice(JsonNode invoice, Branch branch) {}
+
+    @GetMapping("/api/customer/branches/{branchId}/prices")
+    JsonNode customerPrices(@PathVariable String branchId, HttpServletRequest request) {
+        customerOwner(request);
+        var branch = publishedBranch(branchId);
+        return withBranch(branch.id(), () -> billing.call(true, () -> upstream.get(billing.base, "/api/prices", JsonNode.class)));
+    }
+
     @GetMapping("/api/customer/pets/{code}/invoices")
-    JsonNode customerInvoices(@PathVariable String code, HttpServletRequest request) {
+    List<CustomerInvoice> customerInvoices(@PathVariable String code,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date, HttpServletRequest request) {
         var pet = ownedPet(code, request);
-        return billing.call(true, () -> upstream.get(billing.base, "/api/invoices?petId=" + pet.id(), JsonNode.class));
+        var result = new java.util.ArrayList<CustomerInvoice>();
+        Branch main;
+        try {
+            main = publishedBranch(WorkspaceContext.MAIN_CLINIC);
+        } catch (ApiException error) {
+            if (error.status != 404) throw error;
+            main = null;
+        }
+        addCustomerInvoices(result, pet.id(), main, date);
+        for (var route : branchPets(pet.id())) {
+            var branch = new Branch(route.id(), route.name(), route.address());
+            withBranch(route.id(), () -> {
+                addCustomerInvoices(result, route.petId(), branch, date);
+                return null;
+            });
+        }
+        result.sort(java.util.Comparator.comparing((CustomerInvoice row) ->
+                Instant.parse(row.invoice().path("createdAt").asText())).reversed());
+        return result;
+    }
+
+    private void addCustomerInvoices(List<CustomerInvoice> result, long petId, Branch branch, LocalDate date) {
+        var rows = billing.call(true, () -> upstream.get(billing.base,
+                "/api/invoices?petId=" + petId + "&date=" + date, JsonNode.class));
+        for (var row : rows) result.add(new CustomerInvoice(row, branch));
     }
 
     @GetMapping("/api/customer/pets/{code}/invoices/{id}")
-    JsonNode customerInvoice(@PathVariable String code, @PathVariable @Positive long id, HttpServletRequest request) {
+    JsonNode customerInvoice(@PathVariable String code, @PathVariable @Positive long id,
+                             @RequestParam(required = false) String branchId, HttpServletRequest request) {
         var pet = ownedPet(code, request);
-        return billing.call(true, () -> upstream.get(billing.base,
-                "/api/invoices/" + id + "/for-pet/" + pet.id(), JsonNode.class));
+        return withCustomerBilling(pet.id(), branchId, mapped -> invoiceForPet(id, mapped));
     }
 
     @GetMapping(value = "/api/customer/pets/{code}/invoices/{id}/payment-qr", produces = MediaType.IMAGE_PNG_VALUE)
     ResponseEntity<byte[]> customerPaymentQr(@PathVariable String code, @PathVariable @Positive long id,
-                                              HttpServletRequest request) {
-        var invoice = customerInvoice(code, id, request);
-        if (!invoice.path("paid").isBoolean() || invoice.path("paid").booleanValue())
-            throw ApiException.missing("Hóa đơn không còn chờ thanh toán.");
-        return paymentQr();
+                                            @RequestParam(required = false) String branchId, HttpServletRequest request) {
+        var pet = ownedPet(code, request);
+        return withCustomerBilling(pet.id(), branchId, mapped -> {
+            var invoice = invoiceForPet(id, mapped);
+            if (!invoice.path("paid").isBoolean() || invoice.path("paid").booleanValue())
+                throw ApiException.missing("Hóa đơn không còn chờ thanh toán.");
+            return paymentQr();
+        });
+    }
+
+    private JsonNode invoiceForPet(long id, long petId) {
+        return billing.call(true, () -> upstream.get(billing.base,
+                "/api/invoices/" + id + "/for-pet/" + petId, JsonNode.class));
+    }
+
+    private <T> T withCustomerBilling(long petId, String branchId, java.util.function.LongFunction<T> read) {
+        if (branchId == null || WorkspaceContext.MAIN_CLINIC.equals(branchId)) return read.apply(petId);
+        var route = branchPets(petId).stream().filter(item -> item.id().equals(branchId)).findFirst()
+                .orElseThrow(() -> ApiException.missing("Không tìm thấy hóa đơn."));
+        return withBranch(route.id(), () -> read.apply(route.petId()));
     }
 
     @GetMapping("/api/shop/payment-qr")

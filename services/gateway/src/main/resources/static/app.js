@@ -251,7 +251,7 @@ async function loadVets() {
 function vetCard(vet, actionText, handler) {
   const card = element("article", undefined, "vet-card");
   const portrait = element("div", undefined, "vet-card-portrait");
-  const imagePath = vetPortraits.get(vet.name);
+  const imagePath = vet.portrait || vetPortraits.get(vet.name);
   if (imagePath) {
     const image = element("img");
     image.src = imagePath;
@@ -269,7 +269,10 @@ function vetCard(vet, actionText, handler) {
   details.append(specialties);
   const actions = element("div", undefined, "vet-card-actions");
   actions.append(action(actionText, handler, "vet-card-action"));
-  card.append(portrait, details, actions);
+  const figure = element("figure", undefined, "vet-card-figure");
+  figure.append(portrait);
+  if (vet.caption) figure.append(element("figcaption", vet.caption, "vet-portrait-caption"));
+  card.append(figure, details, actions);
   return card;
 }
 
@@ -280,7 +283,9 @@ function openVetForm(vet) {
   if (vet) {
     target.elements.name.value = vet.name;
     target.elements.specialties.value = vet.specialties.join(", ");
+    target.elements.caption.value = vet.caption ?? "";
   }
+  $("#vet-remove-portrait-label").hidden = !vet?.portrait;
   target.elements.specialties.setCustomValidity("");
   $("#vet-form-title").textContent = vet ? "Cập nhật bác sĩ" : "Thêm bác sĩ";
   $("#vet-submit").textContent = vet ? "Lưu thay đổi" : "Lưu bác sĩ";
@@ -305,9 +310,21 @@ async function saveVet(target) {
   }
   target.elements.specialties.setCustomValidity("");
   const id = editingVetId;
+  const file = target.elements.portrait.files[0];
+  let portrait = target.elements.removePortrait.checked ? "" : undefined;
+  if (file) {
+    if (file.size > 512 * 1024 || !["image/jpeg", "image/png"].includes(file.type))
+      throw new Error("Chọn ảnh PNG hoặc JPEG tối đa 512 KB.");
+    portrait = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Không đọc được ảnh bác sĩ."));
+      reader.readAsDataURL(file);
+    });
+  }
   await api(id === undefined ? "/vets" : "/vets/" + id, {
     method: id === undefined ? "POST" : "PUT",
-    body: { name: value(target, "name").trim(), specialties }
+    body: { name: value(target, "name").trim(), specialties, portrait, caption: value(target, "caption").trim() }
   });
   closeVetForm();
   await loadVets();
@@ -315,7 +332,7 @@ async function saveVet(target) {
 }
 
 function branchLabel(branch) {
-  return branch.name + " · " + branch.address;
+  return branch.address ? branch.name + " · " + branch.address : branch.name;
 }
 
 async function loadCustomerBranches() {
@@ -323,6 +340,18 @@ async function loadCustomerBranches() {
   const placeholder = customerBranches.length ? "Chọn cơ sở" : "Chưa có cơ sở nhận lịch";
   options(form("customer-booking").elements.branchId, customerBranches, branchLabel, placeholder);
   options($("#customer-vet-branch"), customerBranches, branchLabel, placeholder);
+  options($("#customer-price-branch"), customerBranches, branchLabel, placeholder);
+}
+
+async function loadCustomerPrices() {
+  const branchId = $("#customer-price-branch").value;
+  const target = $("#customer-price-list");
+  target.textContent = branchId ? "Đang tải bảng giá…" : "Chọn cơ sở để xem bảng giá.";
+  if (!branchId) return;
+  const prices = await api("/customer/branches/" + encodeURIComponent(branchId) + "/prices");
+  if ($("#customer-price-branch").value === branchId)
+    records(target, prices, (price) => [element("strong", price.name),
+      element("span", currency.format(price.unitPrice), "amount")], "Cơ sở chưa có dịch vụ.");
 }
 
 async function loadCustomerVetDirectory() {
@@ -420,14 +449,6 @@ async function loadPets() {
   ]);
 }
 
-async function loadVisits() {
-  const target = form("visit-add");
-  const pets = await api("/pets");
-  options(target.elements.petId, pets, (pet) => pet.name + " · " + pet.petCode);
-  target.elements.visitDate.max = today();
-  if (!target.elements.visitDate.value) target.elements.visitDate.value = today();
-}
-
 function invalidateSlots() {
   selectionVersion += 1;
   $("#slot-field").hidden = true;
@@ -438,30 +459,82 @@ function invalidateSlots() {
 async function appointmentHistory() {
   const current = ++appointmentVersion;
   const target = $("#appointment-list");
-  const history = await api("/appointments?" + filters(form("appointment-filter")));
+  const filter = form("appointment-filter");
+  if (!filter.elements.date.value) filter.elements.date.value = today();
+  const history = await api("/appointments?" + filters(filter));
   if (current !== appointmentVersion) return;
-  records(target, history, (booking) => {
+  renderAppointmentTimeline(history);
+  target.replaceChildren();
+  for (const [status, label] of Object.entries(statuses)) {
+    if (filter.elements.status.value && filter.elements.status.value !== status) continue;
+    const group = element("section", undefined, "appointment-group");
+    group.id = "appointment-group-" + status;
+    const list = element("div", undefined, "records appointment-record");
+    group.append(element("h3", label), list);
+    records(list, history.filter((entry) => entry.status === status), (booking) => {
     const entry = [element("strong", dateTime.format(new Date(booking.startTime))),
       element("span", (appointmentNames.pets.get(booking.petId) ?? "Thú cưng #" + booking.petId) + " · "
         + (appointmentNames.vets.get(booking.vetId) ?? "Bác sĩ #" + booking.vetId)),
       element("span", statuses[booking.status], "state")];
-    const actions = element("div", undefined, "record-actions");
+    const actions = element("div", undefined, "appointment-footer");
     const update = (status, label, result) => action(label, async () => {
       if (status === "CANCELLED" && !window.confirm("Hủy lịch hẹn này?")) return;
-      await api("/appointments/" + booking.id, { method: "PATCH", body: { status } });
+      const updated = await api("/appointments/" + booking.id, { method: "PATCH", body: { status } });
+      if (status === "COMPLETED" && updated.visitId) {
+        window.history.replaceState(null, "", "#billing");
+        await navigate();
+        const invoice = form("invoice");
+        invoice.elements.petId.value = String(booking.petId);
+        await visitOptions();
+        invoice.elements.visitId.value = String(updated.visitId);
+        await loadInvoiceVisitNotes();
+        invoice.scrollIntoView({ block: "nearest" });
+        message("Đã lưu lượt khám. Bạn có thể chỉnh nội dung và lập hóa đơn.");
+        return;
+      }
       invalidateSlots();
       await appointmentHistory();
       message(result);
     });
     if (booking.status === "BOOKED") actions.append(update("CONFIRMED", "Xác nhận", "Đã xác nhận lịch hẹn."));
-    if (booking.status === "BOOKED" || booking.status === "CONFIRMED") {
-      actions.append(update("CANCELLED", "Hủy lịch", "Đã hủy lịch hẹn."));
-    }
     if (booking.status === "CONFIRMED") actions.append(update("COMPLETED", "Đã khám", "Đã cập nhật lịch hẹn."));
-    entry.push(actions);
-    if (booking.details) entry.push(detailDisclosure("shop-appointments", [], (target) => target.append(bookingDetails(booking.details))));
-    return entry;
-  }, "Không có lịch hẹn phù hợp.");
+    if (booking.status === "BOOKED" || booking.status === "CONFIRMED") {
+      const cancel = update("CANCELLED", "Hủy lịch", "Đã hủy lịch hẹn.");
+      cancel.classList.add("cancel-appointment");
+      actions.append(cancel);
+    }
+    const heading = element("div", undefined, "appointment-heading");
+    heading.append(...entry);
+    const row = [heading];
+    if (booking.details) row.push(detailDisclosure("shop-appointments", [], (target) => target.append(bookingDetails(booking.details))));
+    row.push(actions);
+    return row;
+    }, "Không có lịch hẹn.");
+    target.append(group);
+  }
+}
+
+function renderAppointmentTimeline(history) {
+  const target = $("#appointment-timeline");
+  const time = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
+  target.replaceChildren();
+  for (let minute = 480; minute < 1020; minute += 30) {
+    const clock = String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
+    const entries = history.filter((item) => time.format(new Date(item.startTime)) === clock);
+    const tile = element(entries.length ? "a" : "span", clock);
+    if (entries.length) {
+      tile.href = "#appointment-group-" + entries[0].status;
+      tile.addEventListener("click", (event) => {
+        event.preventDefault();
+        $(tile.getAttribute("href")).scrollIntoView({ behavior: "smooth" });
+      });
+      for (const [status, label] of Object.entries(statuses)) {
+        const count = entries.filter((item) => item.status === status).length;
+        if (count) tile.append(element("small", count + " " + label.toLowerCase()));
+      }
+    }
+    target.append(tile);
+  }
 }
 
 async function loadBooking() {
@@ -507,11 +580,40 @@ function renderSlots(values, target, field, button) {
 async function visitOptions() {
   const invoice = form("invoice");
   const pet = value(invoice, "petId");
+  const selected = invoice.elements.visitId.value;
+  $("#invoice-visit-notes").hidden = true;
   options(invoice.elements.visitId, [], () => "");
   if (!pet) return;
   const visits = await api("/visits?petId=" + pet);
   if (pet !== value(invoice, "petId")) return;
-  options(invoice.elements.visitId, visits, (visit) => "#" + visit.id + " · " + visit.visitDate + " · " + visit.description);
+  options(invoice.elements.visitId, visits, invoiceVisitLabel);
+  if (visits.some((visit) => String(visit.id) === selected)) invoice.elements.visitId.value = selected;
+  await loadInvoiceVisitNotes();
+}
+
+function invoiceVisitLabel(visit) {
+  return "#" + visit.id + " · " + visit.visitDate + " · " + visit.description;
+}
+
+async function loadInvoiceVisitNotes() {
+  const invoice = form("invoice");
+  const id = invoice.elements.visitId.value;
+  const notes = $("#invoice-visit-notes");
+  notes.hidden = true;
+  if (!id) return;
+  const visit = await api("/visits/" + id);
+  if (id !== invoice.elements.visitId.value) return;
+  invoice.elements.visitNotes.value = visit.description;
+  notes.hidden = false;
+}
+
+async function saveVisitNotes(id, field) {
+  const description = field.value.trim();
+  if (!description) throw new Error("Nhập nội dung lượt khám.");
+  const visit = await api("/visits/" + id, { method: "PATCH", body: { description } });
+  const option = Array.from(form("invoice").elements.visitId.options).find((item) => item.value === String(visit.id));
+  if (option) option.textContent = invoiceVisitLabel(visit);
+  message("Đã lưu nội dung lượt khám.");
 }
 
 function showTotal() {
@@ -532,7 +634,8 @@ async function loadBilling() {
   renderPrices();
   $("#payment-qr-form").hidden = false;
   $("#payment-qr-edit").hidden = false;
-  await Promise.all([visitOptions(), loadInvoices(), loadPaymentQr()]);
+  await Promise.all([visitOptions(), loadInvoices()]);
+  if ($("#payment-qr-settings").open) await loadPaymentQr();
 }
 
 function priceInput(target) {
@@ -542,14 +645,49 @@ function priceInput(target) {
 function renderPrices() {
   const select = $("#invoice-service");
   const selected = new Set([...$("#prices").querySelectorAll("input")].map((input) => Number(input.dataset.priceId)));
-  options(select, [...billingPrices.values()].filter((price) => !selected.has(price.id)),
+  const search = $("#invoice-service-search").value.trim().toLocaleLowerCase("vi");
+  options(select, [...billingPrices.values()].filter((price) => !selected.has(price.id)
+    && price.name.toLocaleLowerCase("vi").includes(search)),
     (price) => price.name + " · " + currency.format(price.unitPrice));
   $("#invoice-service-add").disabled = deletingPrice || !select.value || selected.size >= 100;
   $("#invoice-service-delete").disabled = deletingPrice || !select.value;
+  $("#invoice-service-edit").disabled = deletingPrice || !select.value;
   showTotal();
 }
 
 $("#invoice-service").addEventListener("change", renderPrices);
+$("#invoice-service-search").addEventListener("input", renderPrices);
+$("#invoice-service-edit").addEventListener("click", () => {
+  const price = billingPrices.get(Number($("#invoice-service").value));
+  if (!price) return;
+  const editor = form("service-edit");
+  editor.dataset.priceId = price.id;
+  editor.elements.name.value = price.name;
+  editor.elements.unitPrice.value = price.unitPrice;
+  $("#service-edit-error").hidden = true;
+  $("#service-edit-dialog").showModal();
+});
+$("#service-edit-cancel").addEventListener("click", () => $("#service-edit-dialog").close());
+onSubmit("service-edit", async (editor) => {
+  const errorNotice = $("#service-edit-error");
+  errorNotice.hidden = true;
+  try {
+    const price = await api("/prices/" + editor.dataset.priceId, { method: "PUT", body: priceInput(editor) });
+    billingPrices.set(price.id, price);
+    $("#invoice-service-search").value = "";
+    renderPrices();
+    $("#invoice-service").value = String(price.id);
+    renderPrices();
+    $("#service-edit-dialog").close();
+    message("Đã cập nhật dịch vụ.");
+  } catch (error) {
+    errorNotice.textContent = error.message;
+    errorNotice.hidden = false;
+  }
+});
+$("#payment-qr-settings").addEventListener("toggle", () => {
+  if ($("#payment-qr-settings").open) run(loadPaymentQr);
+});
 $("#invoice-service-delete").addEventListener("click", () => run(async () => {
   const price = billingPrices.get(Number($("#invoice-service").value));
   if (!price || deletingPrice || !window.confirm("Xóa “" + price.name + "” khỏi bảng giá? Hóa đơn đã lập vẫn giữ dịch vụ này.")) return;
@@ -635,7 +773,9 @@ function selectPaymentQr(file) {
 
 async function loadInvoices() {
   const current = ++invoiceVersion;
-  const items = await api("/invoices?" + filters(form("invoice-filter")));
+  const filter = form("invoice-filter");
+  if (!filter.elements.date.value) filter.elements.date.value = today();
+  const items = await api("/invoices?" + filters(filter));
   if (current !== invoiceVersion) return;
   records($("#invoice-list"), items, (invoice) => [invoiceDisclosure(invoice)], "Không có hóa đơn phù hợp.");
 }
@@ -672,16 +812,17 @@ function invoiceLines(items) {
   return wrapper;
 }
 
-function invoiceDisclosure(invoice, customerPath) {
+function invoiceDisclosure(invoice, customerPath, branch) {
+  const query = branch ? "?" + new URLSearchParams({ branchId: branch.id }) : "";
   const path = (customerPath ?? "") + "/invoices/" + invoice.id;
   const disclosure = detailDisclosure(customerPath ? "customer-invoices" : "shop-invoices", invoiceSummary(invoice),
-    async (target) => showInvoice(await api(path), target, customerPath));
+    async (target) => showInvoice(await api(path + query), target, customerPath, branch));
   $("summary", disclosure).classList.add("invoice-summary");
   disclosure.dataset.invoiceId = invoice.id;
   return disclosure;
 }
 
-async function showInvoice(invoice, target = $("#invoice-result-content"), customerPath) {
+async function showInvoice(invoice, target = $("#invoice-result-content"), customerPath, branch) {
   const path = "/invoices/" + invoice.id;
   const layout = element("div", undefined, "invoice-layout");
   const content = element("div", undefined, "invoice-content");
@@ -691,6 +832,9 @@ async function showInvoice(invoice, target = $("#invoice-result-content"), custo
     element("h2", "Hóa đơn #" + invoice.id),
     element("p", invoice.ownerName + " · " + invoice.petName),
     element("p", "Ngày lập " + dateTime.format(new Date(invoice.createdAt)) + " · Lượt khám #" + invoice.visitId),
+    element("p", "Cơ sở khám: " + (invoice.branchName
+      ? branchLabel({ name: invoice.branchName, address: invoice.branchAddress })
+      : branch ? branchLabel(branch) : customerPath ? "Phòng khám chính" : branchLabel(await api("/shop/branch")))),
     invoiceLines(invoice.items),
     element("p", "Tổng tiền " + currency.format(invoice.total)),
     paymentState(invoice)
@@ -705,22 +849,30 @@ async function showInvoice(invoice, target = $("#invoice-result-content"), custo
   }
   if (customerPath) {
     if (!invoice.paid) {
-      const pay = action("Thanh toán", async () => {
-        if (!payment.hidden) {
-          payment.hidden = true;
-          pay.setAttribute("aria-expanded", "false");
-          return;
-        }
-        pay.setAttribute("aria-expanded", "true");
-        await renderInvoiceQr(payment, customerPath + path + "/payment-qr", invoice.id);
-      });
-      pay.setAttribute("aria-expanded", "false");
+      const query = branch ? "?" + new URLSearchParams({ branchId: branch.id }) : "";
+      const pay = invoiceQrToggle(payment, customerPath + path + "/payment-qr" + query, invoice.id, "Thanh toán");
       const actions = element("div", undefined, "invoice-actions");
       actions.append(pay);
       content.append(actions);
     }
     return;
   }
+  const notes = element("details");
+  notes.append(element("summary", "Nội dung lượt khám"));
+  notes.addEventListener("toggle", () => {
+    if (!notes.open || notes.dataset.loaded) return;
+    run(async () => {
+      const visit = await api("/visits/" + invoice.visitId);
+      const field = element("textarea");
+      field.value = visit.description;
+      field.maxLength = 1000;
+      field.rows = 3;
+      field.setAttribute("aria-label", "Nội dung lượt khám");
+      notes.append(field, action("Lưu nội dung lượt khám", () => saveVisitNotes(invoice.visitId, field)));
+      notes.dataset.loaded = "true";
+    });
+  });
+  content.append(notes);
   const actions = element("div", undefined, "invoice-actions");
   actions.append(
     action(invoice.paid ? "Đánh dấu chưa thanh toán" : "Xác nhận đã thanh toán", async () => {
@@ -753,8 +905,23 @@ async function showInvoice(invoice, target = $("#invoice-result-content"), custo
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     })
   );
+  if (!invoice.paid) actions.append(invoiceQrToggle(payment, "/shop/payment-qr", invoice.id, "Hiện mã QR"));
   content.append(actions);
-  if (!invoice.paid) await renderInvoiceQr(payment, "/shop/payment-qr", invoice.id);
+}
+
+function invoiceQrToggle(payment, path, id, label) {
+  const toggle = action(label, async () => {
+    if (payment.hidden) {
+      await renderInvoiceQr(payment, path, id);
+      toggle.textContent = "Ẩn mã QR";
+    } else {
+      payment.hidden = true;
+      toggle.textContent = label;
+    }
+    toggle.setAttribute("aria-expanded", String(!payment.hidden));
+  });
+  toggle.setAttribute("aria-expanded", "false");
+  return toggle;
 }
 
 async function renderInvoiceQr(payment, path, invoiceId) {
@@ -969,6 +1136,11 @@ async function scrollCustomerTo(id) {
   const viewId = id === "customer-pets-panel" ? "customer-overview-view" : id;
   setCustomerView(viewId, id);
   if (viewId === "customer-vets-view") await loadCustomerVetDirectory();
+  if (viewId === "customer-prices-view") {
+    await loadCustomerBranches();
+    await loadCustomerPrices();
+  }
+  if (viewId === "customer-invoices") await loadCustomerInvoices();
   const target = document.getElementById(id === "customer-pets-panel" ? id : viewId);
   target.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -976,6 +1148,7 @@ async function scrollCustomerTo(id) {
 function setCustomerView(viewId, activeTarget = viewId) {
   $("#customer-overview-view").hidden = viewId !== "customer-overview-view";
   $("#customer-vets-view").hidden = viewId !== "customer-vets-view";
+  $("#customer-prices-view").hidden = viewId !== "customer-prices-view";
   $("#customer-appointments").hidden = viewId !== "customer-appointments";
   $("#customer-invoices").hidden = viewId !== "customer-invoices";
   for (const link of document.querySelectorAll(".customer-side-nav [data-customer-target]")) {
@@ -1054,7 +1227,7 @@ async function customerHistory() {
     const row = [element("strong", dateTime.format(new Date(item.startTime))),
       element("span", statuses[item.status] ?? item.status, "state")];
     row.push(element("span", item.branch ? branchLabel(item.branch) : "Phòng khám chính"));
-    const actions = element("div", undefined, "record-actions");
+    const actions = element("div", undefined, "appointment-footer");
     if (item.status === "BOOKED" || item.status === "CONFIRMED") {
       actions.append(action("Hủy lịch", async () => {
         if (!window.confirm("Hủy lịch khám của " + pet.name + "?")) return;
@@ -1067,18 +1240,20 @@ async function customerHistory() {
           });
         }
         message("Đã hủy lịch khám.");
-      }));
+      }, "secondary cancel-appointment"));
     }
-    row.push(actions);
-    if (item.details) row.push(detailDisclosure("customer-appointments", [], (target) => target.append(bookingDetails(item.details))));
-    return row;
+    const heading = element("div", undefined, "appointment-heading");
+    heading.append(...row);
+    const card = [heading];
+    if (item.details) card.push(detailDisclosure("customer-appointments", [], (target) => target.append(bookingDetails(item.details))));
+    card.push(actions);
+    return card;
   }, "Thú cưng chưa có lịch khám.");
 }
 
 async function showCustomerPet(pet) {
   customerPet = pet;
   resetCustomerSlots();
-  const path = customerPath();
   const booking = form("customer-booking");
   booking.elements.petBreed.value = "";
   booking.elements.petCondition.value = "";
@@ -1087,7 +1262,7 @@ async function showCustomerPet(pet) {
   booking.elements.date.value = today();
   $("#customer-calendar-title").textContent = pet.name + " · " + pet.petCode;
   $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
-  $("#customer-invoice-list").textContent = "Đang tải hóa đơn…";
+  $("#customer-invoice-list").replaceChildren();
   await Promise.all([
     loadCustomerBranches().then(() => {
       if (pet === customerPet) return loadBookingVets();
@@ -1095,13 +1270,27 @@ async function showCustomerPet(pet) {
     customerHistory().catch((error) => {
       if (pet === customerPet) $("#customer-calendar").textContent = error.message;
     }),
-    api(path + "/invoices").then((invoices) => {
-      if (pet === customerPet) records($("#customer-invoice-list"), invoices, (invoice) => [invoiceDisclosure(invoice, path)],
-        "Thú cưng chưa có hóa đơn.");
-    }).catch((error) => {
-      if (pet === customerPet) $("#customer-invoice-list").textContent = error.message;
-    })
+    ...($("#customer-invoices").hidden ? [] : [loadCustomerInvoices()])
   ]);
+}
+
+async function loadCustomerInvoices() {
+  const pet = customerPet;
+  if (!pet) return;
+  const path = customerPath();
+  const field = $("#customer-invoice-date");
+  if (!field.value) field.value = today();
+  const date = field.value;
+  const target = $("#customer-invoice-list");
+  target.textContent = "Đang tải hóa đơn…";
+  try {
+    const rows = await api(path + "/invoices?" + new URLSearchParams({ date }));
+    if (pet === customerPet && date === field.value)
+      records(target, rows, ({ invoice, branch }) => [invoiceDisclosure(invoice, path, branch)],
+        "Không có hóa đơn trong ngày này.");
+  } catch (error) {
+    if (pet === customerPet && date === field.value) target.textContent = error.message;
+  }
 }
 
 async function customerSlots() {
@@ -1137,7 +1326,7 @@ onSubmit("shop-branch", async (target) => {
   message("Đã lưu địa chỉ cơ sở.");
 });
 
-const views = { home: loadOverview, branch: loadShopBranch, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
+const views = { home: loadOverview, branch: loadShopBranch, owners: loadOwners, vets: loadVets, pets: loadPets, appointments: loadBooking,
   billing: loadBilling };
 
 async function navigate() {
@@ -1514,26 +1703,6 @@ onSubmit("pet-add", async (target) => {
   result.append(image);
 });
 onSubmit("pet-search", (target) => showPet(value(target, "code")));
-onSubmit("visit-add", async (target) => {
-  const payload = Object.fromEntries(new FormData(target));
-  payload.petId = Number(payload.petId);
-  payload.description = payload.description.trim();
-  const visit = await api("/visits", { method: "POST", body: payload });
-  target.elements.description.value = "";
-  const result = $("#visit-result");
-  result.replaceChildren(element("h2", "Đã lưu lượt khám #" + visit.id),
-    element("p", visit.visitDate + " · " + visit.description),
-    action("Lập hóa đơn cho lượt khám", async () => {
-      history.replaceState(null, "", "#billing");
-      await navigate();
-      form("invoice").elements.petId.value = String(visit.petId);
-      await visitOptions();
-      form("invoice").elements.visitId.value = String(visit.id);
-      form("invoice").scrollIntoView({ block: "nearest" });
-    }));
-  result.hidden = false;
-  message("Đã lưu lượt khám trên GCP.");
-});
 onSubmit("appointment-filter", appointmentHistory);
 onSubmit("invoice-filter", loadInvoices);
 onSubmit("service-add", async (target) => {
@@ -1622,6 +1791,8 @@ onSubmit("customer-pet-add", async (target) => {
     message("Đã thêm " + added.name + ". Bạn có thể đặt lịch khám ngay.");
   }
 });
+$("#customer-price-branch").addEventListener("change", () => run(loadCustomerPrices));
+$("#customer-invoice-date").addEventListener("change", () => run(loadCustomerInvoices));
 $("#customer-vet-branch").addEventListener("change", () => run(showBranchVetDirectory));
 form("customer-booking").addEventListener("change", (event) => {
   if (event.target.name === "branchId") run(loadBookingVets);
@@ -1663,6 +1834,11 @@ onSubmit("customer-booking", async (target) => {
   }
 });
 form("invoice").elements.petId.addEventListener("change", () => run(visitOptions));
+form("invoice").elements.visitId.addEventListener("change", () => run(loadInvoiceVisitNotes));
+$("#invoice-save-visit").addEventListener("click", () => run(async () => {
+  const invoice = form("invoice");
+  await saveVisitNotes(invoice.elements.visitId.value, invoice.elements.visitNotes);
+}, $("#invoice-save-visit")));
 onSubmit("invoice", async (target) => {
   const items = Array.from($("#prices").querySelectorAll("input"))
     .map((input) => ({ priceId: Number(input.dataset.priceId), quantity: Number(input.value) }))
@@ -1674,7 +1850,7 @@ onSubmit("invoice", async (target) => {
   message("Đã lập hóa đơn.");
   await Promise.allSettled([loadInvoices()]);
 });
-onSubmit("invoice-find", async (target) => showInvoice(await api("/invoices/" + value(target, "id"))));
+
 window.addEventListener("hashchange", navigate);
 window.addEventListener("pageshow", (event) => {
   if (event.persisted && session) location.reload();

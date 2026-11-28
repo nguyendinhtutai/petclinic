@@ -10,6 +10,7 @@ public class Visit {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;
     Long petId;
+    Long appointmentId;
     LocalDate visitDate;
     String description;
 }

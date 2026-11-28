@@ -57,7 +57,8 @@ class BillingController {
     record Payment(@NotNull Boolean paid) {}
     record LineInput(@NotNull @Positive Long priceId, @NotNull @Min(1) @Max(1000) Integer quantity) {}
     record InvoiceInput(@NotNull @Positive Long visitId,
-                        @NotEmpty @Size(max = 100) List<@NotNull @Valid LineInput> items) {}
+                        @NotEmpty @Size(max = 100) List<@NotNull @Valid LineInput> items,
+                        @Size(max = 120) String branchName, @Size(max = 240) String branchAddress) {}
     record Visit(long petId) {}
     record VisitIdentity(long id, long petId) {}
     record InvoiceSummary(long id, long visitId, String ownerName, String petName, Instant createdAt, long total, boolean paid) {
@@ -71,10 +72,10 @@ class BillingController {
         Line(InvoiceItem item) { this(item.priceId, item.name, item.quantity, item.unitPrice, item.lineTotal); }
     }
     record InvoiceView(long id, long visitId, String ownerName, String petName,
-                       Instant createdAt, long total, boolean paid, List<Line> items) {
+                       Instant createdAt, long total, boolean paid, List<Line> items, String branchName, String branchAddress) {
         InvoiceView(Invoice invoice) {
             this(invoice.id, invoice.visitId, invoice.ownerName, invoice.petName, invoice.createdAt,
-                    invoice.total, invoice.paid, invoice.items.stream().map(Line::new).toList());
+                    invoice.total, invoice.paid, invoice.items.stream().map(Line::new).toList(), invoice.branchName, invoice.branchAddress);
         }
     }
 
@@ -183,6 +184,8 @@ class BillingController {
         invoice.visitId = input.visitId();
         invoice.petId = visit.petId();
         invoice.petName = pet.name();
+        invoice.branchName = input.branchName();
+        invoice.branchAddress = input.branchAddress();
         invoice.ownerName = owner.name();
         invoice.createdAt = Instant.now();
 
