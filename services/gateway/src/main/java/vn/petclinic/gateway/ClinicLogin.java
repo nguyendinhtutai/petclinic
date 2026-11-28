@@ -51,7 +51,7 @@ import org.springframework.web.bind.annotation.RestController;
 enum ClinicRole { SHOP, CUSTOMER }
 
 record ClinicSession(String username, String csrfToken, ClinicRole role, boolean approved, boolean administrator,
-                     @JsonIgnore long ownerId) {
+                     @JsonIgnore long ownerId, @JsonIgnore String workspaceKey) {
     private static final String ATTRIBUTE = ClinicSession.class.getName();
 
     static ClinicSession current(HttpServletRequest request) {
@@ -65,9 +65,9 @@ record ClinicSession(String username, String csrfToken, ClinicRole role, boolean
     }
 
     static ClinicSession start(HttpServletRequest request, String username, ClinicRole role,
-                               boolean approved, boolean administrator, long ownerId) {
+                               boolean approved, boolean administrator, long ownerId, String workspaceKey) {
         if (request.getSession(false) != null) request.changeSessionId();
-        var identity = new ClinicSession(username, UUID.randomUUID().toString(), role, approved, administrator, ownerId);
+        var identity = new ClinicSession(username, UUID.randomUUID().toString(), role, approved, administrator, ownerId, workspaceKey);
         request.getSession(true).setAttribute(ATTRIBUTE, identity);
         return identity;
     }
@@ -82,17 +82,17 @@ record ClinicSession(String username, String csrfToken, ClinicRole role, boolean
 @RequestMapping("/api/auth")
 class ClinicLogin {
     record Credentials(String username, String password, ClinicRole role) {}
-    record Registration(@NotNull ClinicRole role, @NotBlank @Pattern(regexp = "[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}") String username,
+    record Registration(@NotNull ClinicRole role, @Pattern(regexp = "[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}") String username,
                         @NotBlank @Pattern(regexp = "(?=.*[a-zA-Z])(?=.*[0-9]).{6,128}") String password,
                         @NotBlank @Size(max = 120) String displayName,
-                        @Email @Size(max = 254) String email,
-                        @Size(max = 32) String phone, @Size(max = 240) String address) {}
+                        @NotBlank @Email @Size(max = 254) String email,
+                        @NotBlank @Size(max = 32) String phone, @Size(max = 240) String address) {}
     record InternalRegistration(String username, String passwordHash, String displayName, String email,
                                 String phone, String address) {}
     record StoredAccount(String passwordHash, Long ownerId, boolean approved, String username, String email,
-                         String displayName, String googleSubject) {
+                         String displayName, String googleSubject, String workspaceKey) {
         StoredAccount(String passwordHash, Long ownerId, boolean approved) {
-            this(passwordHash, ownerId, approved, null, null, null, null);
+            this(passwordHash, ownerId, approved, null, null, null, null, null);
         }
     }
     record GoogleCredentials(@NotBlank @Size(max = 8192) String credential,
@@ -112,7 +112,6 @@ class ClinicLogin {
     record InternalGoogleLink(String username, String passwordHash, long ownerId, String email,
                               String subject, String displayName) {}
     record RegistrationResult(boolean approved) {}
-    record Shop(String username, String displayName) {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ClinicLogin.class);
     private final LoginAccount shop;
@@ -183,15 +182,19 @@ class ClinicLogin {
                 var override = role == ClinicRole.CUSTOMER ? findAccount(role, username) : null;
                 return override == null ? account.configured : override;
             }
-            if (role == ClinicRole.CUSTOMER && username != null && username.contains("@"))
-                return findAccountByEmail(username);
+            if (username != null && username.contains("@"))
+                return findAccountByEmail(role, username);
             return findAccount(role, username);
         });
         long ownerId = builtIn && role == ClinicRole.CUSTOMER ? customerOwnerId : stored.ownerId() == null ? 0 : stored.ownerId();
         String identityName = builtIn && stored.email() == null ? account.username
                 : stored.email() == null ? stored.username() == null ? username : stored.username() : stored.email();
+        boolean workspace = role == ClinicRole.SHOP && !builtIn;
+        if (workspace && !WorkspaceContext.valid(stored.workspaceKey()))
+            throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Khu quản lý shop chưa sẵn sàng.");
         var session = ClinicSession.start(request, identityName, role,
-                stored.approved(), builtIn && role == ClinicRole.SHOP, ownerId);
+                workspace || stored.approved(), builtIn && role == ClinicRole.SHOP, ownerId,
+                workspace ? stored.workspaceKey() : null);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(session);
     }
 
@@ -199,46 +202,21 @@ class ClinicLogin {
     ResponseEntity<RegistrationResult> register(@Valid @RequestBody Registration input) throws JsonProcessingException {
         var account = input.role() == ClinicRole.SHOP ? shop : customer;
         if (account.isNamed(input.username())) throw usernameExists();
-        if (input.role() == ClinicRole.CUSTOMER
-                && (input.email() == null || input.email().isBlank()
-                || input.phone() == null || input.phone().isBlank() || input.address() == null || input.address().isBlank()))
-            throw ApiException.invalid("Nhập email, số điện thoại và địa chỉ.");
         if (!registrationLock.tryLock())
             throw new ApiException(429, "TOO_MANY_ATTEMPTS", "Đang xử lý đăng ký. Vui lòng thử lại.");
         try {
-            var data = new InternalRegistration(input.username().toLowerCase(Locale.ROOT), LoginAccount.hash(input.password()),
-                    input.displayName(), input.email() == null ? null : input.email().strip().toLowerCase(Locale.ROOT),
+            String email = input.email().strip().toLowerCase(Locale.ROOT);
+            String username = input.username() == null ? "email_" + sha256(email) : input.username().toLowerCase(Locale.ROOT);
+            var data = new InternalRegistration(username, LoginAccount.hash(input.password()), input.displayName(), email,
                     input.phone(), input.address());
             var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/" + input.role(), HttpMethod.POST,
                     MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
             if (result.getStatusCode().value() == 409) throw usernameExists();
             if (result.getStatusCode().value() != 201) throw ApiException.invalid("Không thể tạo tài khoản với thông tin đã nhập.");
-            return ResponseEntity.status(201).body(new RegistrationResult(input.role() == ClinicRole.CUSTOMER));
+            return ResponseEntity.status(201).body(new RegistrationResult(true));
         } finally {
             registrationLock.unlock();
         }
-    }
-
-    @GetMapping("/pending-shops")
-    Shop[] pendingShops(HttpServletRequest request) {
-        requireAdministrator(request);
-        return upstream.get(customersUrl, ACCOUNT_PATH + "/pending-shops", Shop[].class);
-    }
-
-    @PostMapping("/pending-shops/{username}")
-    ResponseEntity<Void> approveShop(@PathVariable String username, HttpServletRequest request) {
-        requireAdministrator(request);
-        if (!validUsername(username)) throw ApiException.missing("Không tìm thấy đăng ký shop.");
-        var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/pending-shops/" + username,
-                HttpMethod.POST, null, null);
-        if (result.getStatusCode().value() != 204) throw ApiException.missing("Không tìm thấy đăng ký shop.");
-        return ResponseEntity.noContent().build();
-    }
-
-    private static void requireAdministrator(HttpServletRequest request) {
-        var identity = ClinicSession.current(request);
-        if (identity == null || !identity.administrator())
-            throw new ApiException(403, "FORBIDDEN", "Chức năng này dành cho quản trị phòng khám.");
     }
 
     @GetMapping("/config")
@@ -283,7 +261,7 @@ class ClinicLogin {
                 var override = findAccount(ClinicRole.CUSTOMER, username);
                 return override == null ? customer.configured : override;
             }
-            if (username.contains("@")) return findAccountByEmail(username);
+            if (username.contains("@")) return findAccountByEmail(ClinicRole.CUSTOMER, username);
             return findAccount(ClinicRole.CUSTOMER, username);
         });
         long ownerId = builtIn ? customerOwnerId : account.ownerId() == null ? 0 : account.ownerId();
@@ -357,10 +335,10 @@ class ClinicLogin {
         }
     }
 
-    private StoredAccount findAccountByEmail(String email) {
+    private StoredAccount findAccountByEmail(ClinicRole role, String email) {
         try {
             String encoded = java.net.URLEncoder.encode(email.strip().toLowerCase(Locale.ROOT), StandardCharsets.UTF_8);
-            return upstream.get(customersUrl, ACCOUNT_PATH + "/by-email?email=" + encoded, StoredAccount.class);
+            return upstream.get(customersUrl, ACCOUNT_PATH + "/by-email?role=" + role + "&email=" + encoded, StoredAccount.class);
         } catch (ApiException error) {
             if (error.status == 404) return null;
             throw error;
@@ -370,7 +348,7 @@ class ClinicLogin {
     private ClinicSession startCustomerSession(StoredAccount account, HttpServletRequest request) {
         if (account.ownerId() == null || !account.approved())
             throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chủ nuôi chưa sẵn sàng.");
-        return ClinicSession.start(request, account.email(), ClinicRole.CUSTOMER, true, false, account.ownerId());
+        return ClinicSession.start(request, account.email(), ClinicRole.CUSTOMER, true, false, account.ownerId(), null);
     }
 
     private GoogleIdToken verifyGoogleCredential(String credential) {

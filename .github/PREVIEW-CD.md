@@ -25,4 +25,4 @@ Identity build chỉ cần ghi và đọc image ở registry tương ứng. Iden
 
 Workflow chờ rollout từng service theo thứ tự phụ thuộc. Sau đó kiểm tra health và chạy smoke test qua Gateway AWS với dữ liệu mẫu liên cloud. Nếu rollout hoặc smoke test thất bại, nó trả lại digest trước đó của các service đã thử cập nhật và kiểm tra lại. Nếu job bị hủy hoặc mất kết nối, đối chiếu log và image đang chạy trước khi chạy lại.
 
-Bước production sẽ được cấu hình riêng, có người duyệt và dùng digest từ lần preview thành công. Cần kiểm tra tính tương thích của migration Flyway với image trước và giữ bước duyệt đăng ký shop trước khi phát hành bản hiện tại. Rollback image chỉ thay đổi workload Kubernetes và không hoàn tác migration cơ sở dữ liệu.
+Bước production sẽ được cấu hình riêng, có người duyệt và dùng digest từ lần preview thành công. Cần kiểm tra tính tương thích của migration Flyway với image trước và kiểm thử cô lập dữ liệu giữa hai shop. Rollback image chỉ thay đổi workload Kubernetes và không hoàn tác migration cơ sở dữ liệu.

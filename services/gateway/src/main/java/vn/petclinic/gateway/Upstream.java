@@ -23,6 +23,7 @@ import org.springframework.web.client.RestClientResponseException;
 class Upstream {
     private final RestClient client;
     private final CloseableHttpClient http;
+    private final byte[] secret;
 
     Upstream(@Value("${clinic.api-key}") String key) {
         var socketTimeout = Timeout.ofSeconds(3);
@@ -35,7 +36,23 @@ class Upstream {
         var factory = new HttpComponentsClientHttpRequestFactory(http);
         factory.setConnectionRequestTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(3));
-        client = RestClient.builder().requestFactory(factory).defaultHeader("X-API-Key", key).build();
+        secret = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        client = RestClient.builder().requestFactory(factory).defaultHeader("X-API-Key", key)
+                .requestInterceptor((request, body, execution) -> {
+                    String workspace = WorkspaceContext.current();
+                    if (workspace != null) {
+                        request.getHeaders().set(WorkspaceContext.HEADER, workspace);
+                        request.getHeaders().set("X-API-Key", WorkspaceContext.key(secret, workspace));
+                    }
+                    return execution.execute(request, body);
+                }).build();
+    }
+
+    boolean verifiesPetLink(String workspace, String code, String proof) {
+        if (proof == null || !proof.matches("[a-f0-9]{64}")) return false;
+        String expected = WorkspaceContext.key(secret, "pet:" + workspace + ":" + code);
+        return java.security.MessageDigest.isEqual(expected.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                proof.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @PreDestroy

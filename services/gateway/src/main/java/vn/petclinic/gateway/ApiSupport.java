@@ -87,6 +87,19 @@ class ApiKeyFilter extends OncePerRequestFilter {
             return;
         }
         String provided = request.getHeader("X-API-Key");
+        String workspace = request.getHeader(WorkspaceContext.HEADER);
+        if (provided != null && WorkspaceContext.valid(workspace)
+                && request.getMethod().equals("GET") && path.matches("/api/pets/id/[0-9]+")
+                && MessageDigest.isEqual(WorkspaceContext.key(expected, workspace).getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8))) {
+            WorkspaceContext.enter(workspace);
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                WorkspaceContext.clear();
+            }
+            return;
+        }
         if (provided != null && MessageDigest.isEqual(expected, provided.getBytes(StandardCharsets.UTF_8))) {
             chain.doFilter(request, response);
             return;
@@ -102,12 +115,21 @@ class ApiKeyFilter extends OncePerRequestFilter {
             reject(response, 403, "FORBIDDEN", "Tài khoản không có quyền truy cập chức năng này.");
             return;
         }
+        if (session.role() == ClinicRole.SHOP && !session.administrator() && !WorkspaceContext.valid(session.workspaceKey())) {
+            reject(response, 403, "WORKSPACE_REQUIRED", "Khu quản lý shop chưa sẵn sàng.");
+            return;
+        }
         if (!request.getMethod().equals("GET") && !request.getMethod().equals("HEAD")
                 && !session.acceptsCsrfToken(request.getHeader("X-CSRF-Token"))) {
             reject(response, 403, "FORBIDDEN", "Không xác minh được yêu cầu của phiên đăng nhập.");
             return;
         }
-        chain.doFilter(request, response);
+        if (session.workspaceKey() != null) WorkspaceContext.enter(session.workspaceKey());
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            WorkspaceContext.clear();
+        }
     }
 
     private void reject(HttpServletResponse response, int status, String code, String message) throws IOException {

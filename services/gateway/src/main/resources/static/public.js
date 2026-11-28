@@ -1,6 +1,7 @@
 const status = document.querySelector("#public-status");
 const profile = document.querySelector("#public-profile");
 const code = new URLSearchParams(location.search).get("code");
+const workspace = new URLSearchParams(location.search).get("workspace");
 
 function add(tag, content, parent = profile) {
   const element = document.createElement(tag);
@@ -10,7 +11,10 @@ function add(tag, content, parent = profile) {
 
 try {
   if (!code || !/^PET-[0-9]{6,19}$/.test(code)) throw new Error("Mã thú cưng không hợp lệ.");
-  const response = await fetch("/api/public/pets/" + encodeURIComponent(code));
+  if (workspace !== null && !/^[a-f0-9]{32}$/.test(workspace)) throw new Error("Mã shop không hợp lệ.");
+  const scope = workspace ? "/workspaces/" + workspace : "";
+  const proof = workspace ? "?proof=" + encodeURIComponent(new URLSearchParams(location.search).get("proof") ?? "") : "";
+  const response = await fetch("/api/public" + scope + "/pets/" + encodeURIComponent(code) + proof);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Không tải được hồ sơ.");
   add("h2", data.pet.name);

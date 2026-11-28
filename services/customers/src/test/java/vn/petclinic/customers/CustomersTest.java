@@ -52,21 +52,18 @@ class CustomersTest {
     }
 
     @Test
-    void requiresApprovalForNewShops() throws Exception {
+    void storesShopContactAndAssignsWorkspace() throws Exception {
         mvc.perform(post("/api/internal/clinic-accounts/SHOP").header("X-API-Key", "CHANGE_ME")
                         .contentType("application/json").content("""
-                            {"username":"newshop","passwordHash":"password-hash","displayName":"New Shop"}
+                            {"username":"newshop","passwordHash":"password-hash","displayName":"New Shop",
+                             "email":"newshop@example.com","phone":"0900000001"}
                             """))
                 .andExpect(status().isCreated());
 
-        mvc.perform(get("/api/internal/clinic-accounts/SHOP/newshop").header("X-API-Key", "CHANGE_ME"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false));
-        mvc.perform(get("/api/internal/clinic-accounts/pending-shops").header("X-API-Key", "CHANGE_ME"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].username").value("newshop"));
-        mvc.perform(post("/api/internal/clinic-accounts/pending-shops/newshop").header("X-API-Key", "CHANGE_ME"))
-                .andExpect(status().isNoContent());
-        mvc.perform(get("/api/internal/clinic-accounts/SHOP/newshop").header("X-API-Key", "CHANGE_ME"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true));
+        mvc.perform(get("/api/internal/clinic-accounts/by-email").param("role", "SHOP")
+                        .param("email", "newshop@example.com").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("0900000001"))
+                .andExpect(jsonPath("$.workspaceKey").isNotEmpty());
     }
 
     @Test

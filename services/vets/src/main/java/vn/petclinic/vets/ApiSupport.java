@@ -73,13 +73,21 @@ class ApiKeyFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
         String provided = request.getHeader("X-API-Key");
-        if (provided == null || !MessageDigest.isEqual(expected, provided.getBytes(StandardCharsets.UTF_8))) {
+        String workspace = request.getHeader(WorkspaceContext.HEADER);
+        byte[] requiredKey = workspace == null ? expected : WorkspaceContext.valid(workspace)
+                ? WorkspaceContext.key(expected, workspace).getBytes(StandardCharsets.UTF_8) : null;
+        if (requiredKey == null || provided == null || !MessageDigest.isEqual(requiredKey, provided.getBytes(StandardCharsets.UTF_8))) {
             response.setStatus(401);
             response.setContentType("application/json");
             json.writeValue(response.getOutputStream(), new ApiError("UNAUTHORIZED", "Khóa API bị thiếu hoặc không hợp lệ."));
             return;
         }
-        chain.doFilter(request, response);
+        if (workspace != null) WorkspaceContext.enter(workspace);
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            WorkspaceContext.clear();
+        }
     }
 }
 

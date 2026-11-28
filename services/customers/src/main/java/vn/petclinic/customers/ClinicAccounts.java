@@ -10,7 +10,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,8 +24,8 @@ class ClinicAccounts {
     record Registration(@Pattern(regexp = "[a-z0-9][a-z0-9._-]{2,79}") @NotBlank String username,
                         @Size(max = 120) String passwordHash,
                         @NotBlank @Size(max = 120) String displayName,
-                        @Email @Size(max = 254) String email,
-                        @Size(max = 32) String phone, @Size(max = 240) String address) {}
+                        @NotBlank @Email @Size(max = 254) String email,
+                        @NotBlank @Size(max = 32) String phone, @Size(max = 240) String address) {}
     record GoogleRegistration(@NotBlank @Size(max = 255) String subject,
                               @NotBlank @Email @Size(max = 254) String email,
                               @Size(max = 120) String displayName,
@@ -37,7 +36,7 @@ class ClinicAccounts {
                       @NotBlank @Email @Size(max = 254) String email, @NotBlank @Size(max = 255) String subject,
                       @NotBlank @Size(max = 120) String displayName) {}
     record Account(String passwordHash, Long ownerId, boolean approved, String username, String email,
-                   String displayName, String googleSubject) {}
+                   String displayName, String googleSubject, String phone, String workspaceKey) {}
     record ResetIssue(@NotBlank @Email @Size(max = 254) String email,
                       @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash) {}
     record ResetTarget(String email, String displayName) {}
@@ -55,51 +54,41 @@ class ClinicAccounts {
     @Transactional
     void register(@PathVariable Role role, @Valid @RequestBody Registration input) {
         Long ownerId = null;
-        if (role == Role.CUSTOMER) {
-            if (input.email() == null || input.email().isBlank()
-                    || input.phone() == null || input.phone().isBlank()
-                    || input.address() == null || input.address().isBlank()
-                    || input.passwordHash() == null || input.passwordHash().isBlank())
-                throw ApiException.invalid("Nhập email, mật khẩu, số điện thoại và địa chỉ.");
-            ownerId = database.queryForObject("INSERT INTO owners (name, phone, address) VALUES (?, ?, ?) RETURNING id",
-                    Long.class, input.displayName().strip(), input.phone().strip(), input.address().strip());
-        } else if (input.passwordHash() == null || input.passwordHash().isBlank()) {
+        if (input.passwordHash() == null || input.passwordHash().isBlank())
             throw ApiException.invalid("Nhập mật khẩu.");
+        if (role == Role.CUSTOMER) {
+            ownerId = database.queryForObject("INSERT INTO owners (name, phone, address) VALUES (?, ?, ?) RETURNING id",
+                    Long.class, input.displayName().strip(), input.phone().strip(),
+                    input.address() == null ? "" : input.address().strip());
         }
         try {
             database.update("""
-                INSERT INTO clinic_accounts (role, username, password_hash, display_name, owner_id, approved, email)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO clinic_accounts (role, username, password_hash, display_name, owner_id, approved, email, phone, workspace_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, role.name(), input.username(), input.passwordHash(), input.displayName().strip(), ownerId,
-                    role == Role.CUSTOMER, normalizedEmail(input.email()));
+                    role == Role.CUSTOMER, normalizedEmail(input.email()), input.phone().strip(),
+                    role == Role.SHOP ? java.util.UUID.randomUUID().toString().replace("-", "") : null);
         } catch (DuplicateKeyException error) {
             throw new ApiException(409, "ACCOUNT_EXISTS", "Tên đăng nhập hoặc email này đã được sử dụng.");
         }
     }
 
-    record Shop(String username, String displayName) {}
-
-    @GetMapping("/pending-shops")
-    List<Shop> pending() {
-        return database.query("""
-                SELECT username, display_name FROM clinic_accounts WHERE role = 'SHOP' AND NOT approved ORDER BY username
-                """, (row, index) -> new Shop(row.getString(1), row.getString(2)));
-    }
-
-    @PostMapping("/pending-shops/{username}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void approve(@PathVariable String username) {
-        if (database.update("UPDATE clinic_accounts SET approved = true WHERE role = 'SHOP' AND username = ?", username) == 0)
-            throw ApiException.missing("Không tìm thấy đăng ký shop.");
-    }
-
     @GetMapping("/{role}/{username}")
     Account find(@PathVariable Role role, @PathVariable String username) {
         return database.query("""
-                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject
+                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
                 FROM clinic_accounts WHERE role = ? AND username = ?
                 """, ClinicAccounts::account,
                 role.name(), username).stream().findFirst().orElseThrow(() -> ApiException.missing("Không tìm thấy tài khoản."));
+    }
+
+    @GetMapping("/workspaces/{key}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void workspaceExists(@PathVariable String key) {
+        if (!WorkspaceContext.valid(key) || !Boolean.TRUE.equals(database.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM public.clinic_accounts WHERE role = 'SHOP' AND workspace_key = ?)
+                """, Boolean.class, key)))
+            throw ApiException.missing("Không tìm thấy shop.");
     }
 
     @PostMapping("/google/sign-in")
@@ -107,13 +96,13 @@ class ClinicAccounts {
     Account google(@Valid @RequestBody GoogleRegistration input) {
         String email = normalizedEmail(input.email());
         var existing = database.query("""
-                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject
+                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
                 FROM clinic_accounts WHERE role = 'CUSTOMER'
                     AND google_subject = ?
                 """, ClinicAccounts::account, input.subject()).stream().findFirst();
         if (existing.isEmpty()) {
             existing = database.query("""
-                    SELECT password_hash, owner_id, approved, username, email, display_name, google_subject
+                    SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
                     FROM clinic_accounts WHERE role = 'CUSTOMER' AND lower(email) = ?
                     """, ClinicAccounts::account, email).stream().findFirst();
         }
@@ -126,7 +115,7 @@ class ClinicAccounts {
                         input.subject(), account.username());
             }
             return new Account(account.passwordHash(), account.ownerId(), account.approved(), account.username(),
-                    account.email(), account.displayName(), input.subject());
+                    account.email(), account.displayName(), input.subject(), account.phone(), null);
         }
 
         if (input.displayName() == null || input.displayName().isBlank()
@@ -144,7 +133,7 @@ class ClinicAccounts {
         } catch (DuplicateKeyException error) {
             throw new ApiException(409, "ACCOUNT_EXISTS", "Tài khoản Google đã được liên kết.");
         }
-        return new Account(null, ownerId, true, username, email, input.displayName().strip(), input.subject());
+        return new Account(null, ownerId, true, username, email, input.displayName().strip(), input.subject(), null, null);
     }
 
     @PostMapping("/google/link")
@@ -152,7 +141,7 @@ class ClinicAccounts {
     Account linkGoogle(@Valid @RequestBody GoogleLink input) {
         String email = normalizedEmail(input.email());
         var existing = database.query("""
-                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject
+                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
                 FROM clinic_accounts WHERE role = 'CUSTOMER' AND username = ?
                 """, ClinicAccounts::account, input.username()).stream().findFirst();
         if (existing.isPresent()) {
@@ -180,17 +169,16 @@ class ClinicAccounts {
             }
         }
         return database.query("""
-                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject
+                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
                 FROM clinic_accounts WHERE role = 'CUSTOMER' AND username = ?
                 """, ClinicAccounts::account, input.username()).get(0);
     }
 
     @GetMapping("/by-email")
-    Account findByEmail(@RequestParam @Email @Size(max = 254) String email) {
+    Account findByEmail(@RequestParam(defaultValue = "CUSTOMER") Role role, @RequestParam @Email @Size(max = 254) String email) {
         return database.query("""
-                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject
-                FROM clinic_accounts WHERE role = 'CUSTOMER' AND lower(email) = ?
-                """, ClinicAccounts::account, normalizedEmail(email)).stream().findFirst()
+                SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key FROM clinic_accounts WHERE role = ? AND lower(email) = ?
+                """, ClinicAccounts::account, role.name(), normalizedEmail(email)).stream().findFirst()
                 .orElseThrow(() -> ApiException.missing("Không tìm thấy tài khoản."));
     }
 
@@ -239,7 +227,7 @@ class ClinicAccounts {
     private static Account account(java.sql.ResultSet row, int index) throws java.sql.SQLException {
         return new Account(row.getString("password_hash"), row.getObject("owner_id", Long.class),
                 row.getBoolean("approved"), row.getString("username"), row.getString("email"),
-                row.getString("display_name"), row.getString("google_subject"));
+                row.getString("display_name"), row.getString("google_subject"), row.getString("phone"), row.getString("workspace_key"));
     }
 
     private static String normalizedEmail(String email) {

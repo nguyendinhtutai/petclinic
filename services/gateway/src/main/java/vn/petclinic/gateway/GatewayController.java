@@ -130,6 +130,23 @@ class GatewayController {
         return new PublicDetails(new PublicPet(pet), names[names.length - 1], species, publicVisits, history.available());
     }
 
+    @GetMapping("/api/public/workspaces/{workspace}/pets/{code}")
+    PublicDetails publicWorkspaceDetails(@PathVariable String workspace, @PathVariable String code,
+                                        @RequestParam(required = false) String proof) {
+        if (!WorkspaceContext.valid(workspace) || !PET_CODE.matcher(code).matches()
+                || !upstream.verifiesPetLink(workspace, code, proof))
+            throw ApiException.missing("Không tìm thấy hồ sơ.");
+        var response = customers.call(true, () -> upstream.exchange(customers.base,
+                "/api/internal/clinic-accounts/workspaces/" + workspace, HttpMethod.GET, null, null));
+        if (response.getStatusCode().value() != 204) throw ApiException.missing("Không tìm thấy hồ sơ.");
+        WorkspaceContext.enter(workspace);
+        try {
+            return publicDetails(code);
+        } finally {
+            WorkspaceContext.clear();
+        }
+    }
+
     @GetMapping("/api/customer/pets")
     List<PublicPet> customerPets(HttpServletRequest request) {
         long ownerId = customerOwner(request);
@@ -239,8 +256,8 @@ class GatewayController {
     @PutMapping(value = "/api/shop/payment-qr", consumes = {MediaType.IMAGE_PNG_VALUE, MediaType.IMAGE_JPEG_VALUE})
     ResponseEntity<byte[]> updatePaymentQr(HttpServletRequest request) throws IOException {
         var session = ClinicSession.current(request);
-        if (session == null || !session.administrator())
-            throw new ApiException(403, "FORBIDDEN", "Chỉ quản trị phòng khám được đổi mã QR thanh toán.");
+        if (session == null || session.role() != ClinicRole.SHOP)
+            throw new ApiException(403, "FORBIDDEN", "Chỉ quản trị hoặc shop được đổi mã QR thanh toán.");
         byte[] image = request.getInputStream().readNBytes(512 * 1024 + 1);
         if (image.length > 512 * 1024) throw ApiException.invalid("Ảnh QR tối đa 512 KB.");
         return billing.call(false, () -> upstream.exchange(billing.base, "/api/internal/payment-qr",
@@ -341,6 +358,13 @@ class GatewayController {
 
 @Controller
 class PublicPage {
+    @GetMapping("/shop-pet/{workspace:[a-f0-9]{32}}/{code:PET-[0-9]{6,19}}")
+    ResponseEntity<Void> workspacePet(@PathVariable String workspace, @PathVariable String code, @RequestParam String proof) {
+        if (!proof.matches("[a-f0-9]{64}")) throw ApiException.missing("Không tìm thấy hồ sơ.");
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create("/pet.html?code=" + code + "&workspace=" + workspace + "&proof=" + proof)).build();
+    }
+
     @GetMapping("/pet/{code:PET-[0-9]{6,19}}")
     ResponseEntity<Void> qr(@PathVariable String code) {
         return ResponseEntity.status(HttpStatus.FOUND).location(URI.create("/pet.html?code=" + code)).build();

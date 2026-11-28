@@ -7,7 +7,6 @@ const loginNotice = $("#login-notice");
 const passwordResetScreen = $("#password-reset-screen");
 const storefront = $("#storefront");
 const customerScreen = $("#customer-dashboard");
-const shopStatus = $("#shop-status");
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const clock = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
 const vetPortraits = new Map([
@@ -51,7 +50,6 @@ function message(text, error = false) {
   const target = !passwordResetScreen.hidden ? $("#password-reset-notice")
     : loginScreen.open ? loginNotice
     : !customerScreen.hidden ? $("#customer-notice")
-    : !shopStatus.hidden ? $("#shop-status-notice")
     : dashboard.hidden ? $("#store-notice") : notice;
   target.textContent = text;
   target.hidden = !text;
@@ -346,7 +344,8 @@ async function showPet(code, inline) {
   if (!inline && current !== petVersion) return;
   const detail = inline ?? $("#pet-detail-content");
   const publicLink = element("a", "Mở hồ sơ công khai ↗");
-  publicLink.href = "/pet/" + encodeURIComponent(data.pet.petCode);
+  publicLink.href = (await api("/pets/" + encodeURIComponent(data.pet.petCode) + "/qr-link")).path;
+  if (!inline && current !== petVersion) return;
   publicLink.target = "_blank";
   publicLink.rel = "noopener";
   const qr = element("div", undefined, "qr-preview");
@@ -504,7 +503,7 @@ async function loadBilling() {
   for (const price of prices) billingPrices.set(price.id, price);
   renderPrices();
   $("#payment-qr-form").hidden = false;
-  $("#payment-qr-edit").hidden = !session.administrator;
+  $("#payment-qr-edit").hidden = false;
   await Promise.all([visitOptions(), loadInvoices(), loadPaymentQr()]);
 }
 
@@ -1058,27 +1057,13 @@ async function customerSlots() {
   }
 }
 
-async function loadShopReviews() {
-  const shops = await api("/auth/pending-shops");
-  records($("#shop-list"), shops, (shop) => [
-    element("strong", shop.displayName),
-    element("span", shop.username),
-    action("Duyệt", async () => {
-      if (!window.confirm("Cấp quyền quản lý phòng khám cho " + shop.displayName + "?")) return;
-      await api("/auth/pending-shops/" + encodeURIComponent(shop.username), { method: "POST" });
-      await loadShopReviews();
-      message("Đã duyệt tài khoản shop.");
-    })
-  ], "Chưa có yêu cầu đăng ký.");
-}
-
 const views = { home: loadOverview, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
-  billing: loadBilling, "shop-review": loadShopReviews };
+  billing: loadBilling };
 
 async function navigate() {
   if (dashboard.hidden) return;
   const anchor = location.hash.slice(1);
-  const name = Object.hasOwn(views, anchor) && (anchor !== "shop-review" || session.administrator) ? anchor : "home";
+  const name = Object.hasOwn(views, anchor) ? anchor : "home";
   const current = ++loadVersion;
   for (const section of document.querySelectorAll(".panel")) section.hidden = section.id !== name;
   for (const link of dashboard.querySelectorAll("nav a")) {
@@ -1104,8 +1089,6 @@ async function enterDashboard(identity) {
   $("#public-nav").hidden = true;
   customerScreen.hidden = !isCustomer;
   dashboard.hidden = !isShop;
-  shopStatus.hidden = identity.role !== "SHOP" || identity.approved;
-  $("#shop-review-link").hidden = !identity.administrator;
   $(".brand").href = dashboard.hidden ? "#" : "#home";
   form("logout-form").hidden = false;
   $("#staff-name").textContent = identity.username;
@@ -1155,7 +1138,8 @@ function loginMode(registration) {
   const target = form("login-form");
   $("#username-label-text").textContent = shop ? "Tên đăng nhập hoặc email" : "Email hoặc tên đăng nhập";
   $("#login-username").placeholder = shop ? "Tên đăng nhập hoặc email" : "Email hoặc tên đăng nhập";
-  $("#username-label").hidden = false;
+  $("#username-label").hidden = registration;
+  target.elements.username.required = !registration;
   $("#login-password-label").hidden = false;
   $("#login-password").type = "password";
   $("#show-login-password").setAttribute("aria-label", "Hiện mật khẩu");
@@ -1168,8 +1152,6 @@ function loginMode(registration) {
   target.elements.password.inputMode = "text";
   target.elements.password.placeholder = registration ? "Ít nhất 6 ký tự, gồm chữ và số" : "";
   target.elements.password.title = registration ? "Mật khẩu cần có ít nhất 6 ký tự, gồm cả chữ và số." : "";
-  if (registration) target.elements.username.pattern = "[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,79}";
-  else target.elements.username.removeAttribute("pattern");
   $("#registration-fields").hidden = !registration;
   form("login-form").hidden = false;
   passwordResetScreen.hidden = true;
@@ -1182,10 +1164,8 @@ function loginMode(registration) {
   $("#password-reset-notice").hidden = true;
   $("#registration-name-label span").textContent = shop ? "Tên shop" : "Họ và tên";
   target.elements.displayName.required = registration;
-  for (const label of target.querySelectorAll("[data-customer-field]")) {
-    label.hidden = shop;
-    label.querySelector("input").required = registration && !shop;
-  }
+  target.elements.email.required = registration;
+  target.elements.phone.required = registration;
   $("#google-auth").hidden = shop || registration;
   $("#google-divider").hidden = shop || registration;
   $("#forgot-password").hidden = shop || registration;
@@ -1376,15 +1356,13 @@ onSubmit("login-form", async (target) => {
   try {
     if (registering) {
       body.displayName = value(target, "displayName").trim();
-      if (loginRole === "CUSTOMER") {
-        body.email = value(target, "email").trim();
-        body.phone = value(target, "phone").trim();
-        body.address = value(target, "address").trim();
-      }
+      delete body.username;
+      body.email = value(target, "email").trim();
+      body.phone = value(target, "phone").trim();
       await api("/auth/register", { method: "POST", body });
       loginMode(false);
-      message(loginRole === "SHOP" ? "Đã gửi đăng ký shop. Bạn có thể đăng nhập để xem trạng thái."
-        : "Đã tạo tài khoản. Bạn có thể đăng nhập ngay.");
+      target.elements.username.value = body.email;
+      message("Đã tạo tài khoản. Bạn có thể đăng nhập ngay.");
       $("#login-password").focus();
     } else {
       await enterDashboard(await api("/auth/login", { method: "POST", body }));

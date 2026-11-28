@@ -219,42 +219,36 @@ class GatewayTest {
     }
 
     @Test
-    void newShopRequiresAdministratorApproval() throws Exception {
+    void registersShopByEmailAndRestrictsRequestsToItsWorkspace() throws Exception {
         var signup = """
-                {"username":"shopmoi","password":"abc123","role":"SHOP","displayName":"Shop mới"}
+                {"email":"shop@example.com","phone":"0900000001","password":"abc123","role":"SHOP","displayName":"Shop mới"}
                 """;
         when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/SHOP"),
                 eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
                 .thenReturn(ResponseEntity.status(201).build());
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.approved").value(false));
-
-        var credentials = TEST_LOGIN.replace("nhanvien", "shopmoi");
-        when(upstream.get("http://customers", "/api/internal/clinic-accounts/SHOP/shopmoi", ClinicLogin.StoredAccount.class))
-                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, false),
-                        new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, true));
-        var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false)).andReturn();
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.approved").value(true));
+        var workspace = "1".repeat(32);
+        when(upstream.get("http://customers", "/api/internal/clinic-accounts/by-email?role=SHOP&email=shop%40example.com",
+                ClinicLogin.StoredAccount.class))
+                .thenReturn(new ClinicLogin.StoredAccount(TEST_PASSWORD_HASH, null, false, "shop", "shop@example.com",
+                        "Shop mới", null, workspace));
+        var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(TEST_LOGIN.replace("nhanvien", "shop@example.com")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true))
+                .andExpect(jsonPath("$.administrator").value(false)).andExpect(jsonPath("$.workspaceKey").doesNotExist())
+                .andReturn();
         var session = (MockHttpSession) signedIn.getRequest().getSession(false);
-        mvc.perform(get("/api/owners").session(session)).andExpect(status().isForbidden());
-        mvc.perform(get("/api/auth/pending-shops").session(session)).andExpect(status().isForbidden());
-        var admin = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(TEST_LOGIN))
-                .andExpect(status().isOk()).andReturn();
-        var adminSession = (MockHttpSession) admin.getRequest().getSession(false);
-        var csrf = new ObjectMapper().readTree(admin.getResponse().getContentAsByteArray()).get("csrfToken").asText();
-        when(upstream.exchange("http://customers", "/api/internal/clinic-accounts/pending-shops/shopmoi",
-                HttpMethod.POST, null, null)).thenReturn(ResponseEntity.noContent().build());
-        mvc.perform(post("/api/auth/pending-shops/shopmoi").session(adminSession))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/api/auth/pending-shops/shopmoi").session(adminSession).header("X-CSRF-Token", csrf))
-                .andExpect(status().isNoContent());
-        var approved = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true)).andReturn();
         when(upstream.exchange(eq("http://customers"), eq("/api/owners"), eq(HttpMethod.GET),
-                isNull(), any(byte[].class))).thenReturn(ResponseEntity.ok("[]".getBytes()));
-        mvc.perform(get("/api/owners").session((MockHttpSession) approved.getRequest().getSession(false)))
+                isNull(), any(byte[].class))).thenAnswer(call -> {
+                    org.junit.jupiter.api.Assertions.assertEquals(workspace, WorkspaceContext.current());
+                    return ResponseEntity.ok("[]".getBytes());
+                });
+        mvc.perform(get("/api/owners").session(session).header(WorkspaceContext.HEADER, "2".repeat(32)))
                 .andExpect(status().isOk());
-        mvc.perform(get("/api/internal/clinic-accounts/SHOP/shopmoi").header("X-API-Key", "CHANGE_ME"))
+        mvc.perform(get("/api/internal/clinic-accounts/SHOP/shop").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/public/workspaces/" + workspace + "/pets/PET-000001"))
                 .andExpect(status().isNotFound());
     }
 
@@ -262,7 +256,7 @@ class GatewayTest {
     void registrationRequiresAtLeastSixPasswordCharactersIncludingLettersAndNumbers() throws Exception {
         for (var password : new String[]{"abc12", "abcdef", "123456"}) {
             var invalidSignup = """
-                    {"username":"shopmoi","password":"%s","role":"SHOP","displayName":"Shop mới"}
+                    {"email":"shop@example.com","phone":"0900000001","password":"%s","role":"SHOP","displayName":"Shop mới"}
                     """.formatted(password);
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(invalidSignup))
                     .andExpect(status().isBadRequest());
@@ -275,7 +269,7 @@ class GatewayTest {
                 .thenReturn(ResponseEntity.status(201).build());
         for (var password : new String[]{"abc123", "MyPass123456789"}) {
             var signup = """
-                    {"username":"shopmoi","password":"%s","role":"SHOP","displayName":"Shop mới"}
+                    {"email":"shop@example.com","phone":"0900000001","password":"%s","role":"SHOP","displayName":"Shop mới"}
                     """.formatted(password);
             mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
                     .andExpect(status().isCreated());
@@ -305,7 +299,7 @@ class GatewayTest {
                 .thenReturn(ResponseEntity.status(201).build());
         var signup = """
                 {"username":"newcustomer","password":"Pet123","role":"CUSTOMER","displayName":"New Customer",
-                 "email":"newcustomer@gmail.com","phone":"0900000002","address":"Hà Nội"}
+                 "email":"newcustomer@gmail.com","phone":"0900000002"}
                 """;
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(signup))
                 .andExpect(status().isCreated());

@@ -39,14 +39,16 @@ class CustomersController {
     private final PetTypes types;
     private final PetCodeService codes;
     private final String domain;
+    private final byte[] secret;
 
     CustomersController(Owners owners, Pets pets, PetTypes types, PetCodeService codes,
-                        @Value("${clinic.public-domain}") String domain) {
+                        @Value("${clinic.public-domain}") String domain, @Value("${clinic.api-key}") String key) {
         this.owners = owners;
         this.pets = pets;
         this.types = types;
         this.codes = codes;
         this.domain = domain;
+        this.secret = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @GetMapping("/owners")
@@ -124,11 +126,21 @@ class CustomersController {
 
     @GetMapping(value = "/pets/{code}/qr", produces = MediaType.IMAGE_PNG_VALUE)
     byte[] qr(@PathVariable String code) throws Exception {
-        Pet pet = requireCode(code);
-        var matrix = new QRCodeWriter().encode("https://" + domain + "/pet/" + pet.petCode, BarcodeFormat.QR_CODE, 320, 320);
+        var matrix = new QRCodeWriter().encode("https://" + domain + qrLink(code).path(), BarcodeFormat.QR_CODE, 320, 320);
         var out = new ByteArrayOutputStream();
         MatrixToImageWriter.writeToStream(matrix, "PNG", out);
         return out.toByteArray();
+    }
+
+    record QrLink(String path) {}
+
+    @GetMapping("/pets/{code}/qr-link")
+    QrLink qrLink(@PathVariable String code) {
+        String petCode = requireCode(code).petCode;
+        String workspace = WorkspaceContext.current();
+        if (workspace == null) return new QrLink("/pet/" + petCode);
+        String proof = WorkspaceContext.key(secret, "pet:" + workspace + ":" + petCode);
+        return new QrLink("/shop-pet/" + workspace + "/" + petCode + "?proof=" + proof);
     }
 
     private Owner requireOwner(long id) {
