@@ -8,15 +8,21 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 
 @Configuration(proxyBeanMethods = false)
 class WorkspaceDatabase {
     @Bean(destroyMethod = "close")
-    DataSource dataSource(DataSourceProperties properties) {
+    DataSource dataSource(DataSourceProperties properties, Environment environment) {
         var pool = properties.initializeDataSourceBuilder().type(HikariDataSource.class).build();
+        pool.setMinimumIdle(1);
+        pool.setMaximumPoolSize(4);
+        Binder.get(environment).bind("spring.datasource.hikari", Bindable.ofInstance(pool));
         pool.setSchema("public");
         return new ScopedDataSource(pool);
     }
