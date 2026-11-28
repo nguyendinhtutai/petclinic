@@ -32,6 +32,13 @@ class GatewayTest {
         mvc = MockMvcBuilders.standaloneSetup(gateway, new PublicPage(), login)
                 .setControllerAdvice(new ApiAdvice())
                 .addFilters(new ApiKeyFilter("CHANGE_ME", new ObjectMapper())).build();
+        when(upstream.exchange(eq("http://customers"), eq("/api/internal/clinic-accounts/legacy-shop"),
+                eq(HttpMethod.POST), eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.ok(("""
+                        {"username":"nhanvien","workspaceKey":"%s"}
+                        """.formatted(WorkspaceContext.MAIN_CLINIC)).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        when(upstream.get("http://customers", "/api/internal/clinic-branches/" + WorkspaceContext.MAIN_CLINIC,
+                GatewayController.Branch.class)).thenThrow(ApiException.missing("Cơ sở chưa công bố."));
         when(upstream.get("http://customers", "/api/pets/code/PET-000001", GatewayController.Pet.class))
                 .thenReturn(new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2, "Poodle"));
     }
@@ -238,7 +245,7 @@ class GatewayTest {
         var signedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(TEST_LOGIN.replace("nhanvien", "shop@example.com")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(true))
-                .andExpect(jsonPath("$.administrator").value(false)).andExpect(jsonPath("$.workspaceKey").doesNotExist())
+                .andExpect(jsonPath("$.administrator").doesNotExist()).andExpect(jsonPath("$.workspaceKey").doesNotExist())
                 .andReturn();
         var session = (MockHttpSession) signedIn.getRequest().getSession(false);
         when(upstream.exchange(eq("http://customers"), eq("/api/owners"), eq(HttpMethod.GET),

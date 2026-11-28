@@ -50,7 +50,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 enum ClinicRole { SHOP, CUSTOMER }
 
-record ClinicSession(String username, String csrfToken, ClinicRole role, boolean approved, boolean administrator,
+record ClinicSession(String username, String csrfToken, ClinicRole role, boolean approved,
                      @JsonIgnore long ownerId, @JsonIgnore String workspaceKey) {
     private static final String ATTRIBUTE = ClinicSession.class.getName();
 
@@ -65,9 +65,9 @@ record ClinicSession(String username, String csrfToken, ClinicRole role, boolean
     }
 
     static ClinicSession start(HttpServletRequest request, String username, ClinicRole role,
-                               boolean approved, boolean administrator, long ownerId, String workspaceKey) {
+                               boolean approved, long ownerId, String workspaceKey) {
         if (request.getSession(false) != null) request.changeSessionId();
-        var identity = new ClinicSession(username, UUID.randomUUID().toString(), role, approved, administrator, ownerId, workspaceKey);
+        var identity = new ClinicSession(username, UUID.randomUUID().toString(), role, approved, ownerId, workspaceKey);
         request.getSession(true).setAttribute(ATTRIBUTE, identity);
         return identity;
     }
@@ -114,6 +114,7 @@ class ClinicLogin {
     record InternalGoogleLink(String username, String passwordHash, Long ownerId, String email,
                               String subject, String displayName, ClinicRole role) {}
     record RegistrationResult(boolean approved) {}
+    record LegacyShop(String username, String passwordHash) {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ClinicLogin.class);
     private final LoginAccount shop;
@@ -174,28 +175,38 @@ class ClinicLogin {
     }
 
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<ClinicSession> login(@RequestBody Credentials credentials, HttpServletRequest request) {
+    ResponseEntity<ClinicSession> login(@RequestBody Credentials credentials, HttpServletRequest request) throws IOException {
         var role = credentials.role() == null ? ClinicRole.SHOP : credentials.role();
         var account = role == ClinicRole.SHOP ? shop : customer;
         String username = credentials.username();
         boolean builtIn = account.isNamed(username);
         var stored = account.verify(credentials, () -> {
             if (builtIn) {
-                var override = role == ClinicRole.CUSTOMER ? findAccount(role, username) : null;
-                return override == null ? account.configured : override;
+                var existing = findAccount(role, username);
+                if (existing != null && role == ClinicRole.SHOP
+                        && !WorkspaceContext.MAIN_CLINIC.equals(existing.workspaceKey())) return null;
+                return existing == null ? account.configured : existing;
             }
             if (username != null && username.contains("@"))
                 return findAccountByEmail(role, username);
             return findAccount(role, username);
         });
+        if (builtIn && role == ClinicRole.SHOP && stored == account.configured) {
+            var bootstrap = new LegacyShop(account.username.toLowerCase(Locale.ROOT), stored.passwordHash());
+            var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/legacy-shop", HttpMethod.POST,
+                    MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(bootstrap));
+            if (!result.getStatusCode().is2xxSuccessful())
+                throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Khu quản lý shop chưa sẵn sàng.");
+            stored = json.readValue(result.getBody(), StoredAccount.class);
+        }
         long ownerId = builtIn && role == ClinicRole.CUSTOMER ? customerOwnerId : stored.ownerId() == null ? 0 : stored.ownerId();
         String identityName = builtIn && stored.email() == null ? account.username
                 : stored.email() == null ? stored.username() == null ? username : stored.username() : stored.email();
-        boolean workspace = role == ClinicRole.SHOP && !builtIn;
+        boolean workspace = role == ClinicRole.SHOP;
         if (workspace && !WorkspaceContext.valid(stored.workspaceKey()))
             throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Khu quản lý shop chưa sẵn sàng.");
         var session = ClinicSession.start(request, identityName, role,
-                workspace || stored.approved(), builtIn && role == ClinicRole.SHOP, ownerId,
+                workspace || stored.approved(), ownerId,
                 workspace ? stored.workspaceKey() : null);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(session);
     }
@@ -263,14 +274,15 @@ class ClinicLogin {
         boolean builtIn = login.isNamed(username);
         var account = login.verify(new Credentials(username, input.password(), role), () -> {
             if (builtIn) {
-                if (role == ClinicRole.SHOP) return null;
                 var override = findAccount(role, username);
+                if (role == ClinicRole.SHOP)
+                    return override != null && WorkspaceContext.MAIN_CLINIC.equals(override.workspaceKey()) ? override : null;
                 return override == null ? login.configured : override;
             }
             if (username.contains("@")) return findAccountByEmail(role, username);
             return findAccount(role, username);
         });
-        long ownerId = builtIn ? customerOwnerId : account.ownerId() == null ? 0 : account.ownerId();
+        long ownerId = builtIn && role == ClinicRole.CUSTOMER ? customerOwnerId : account.ownerId() == null ? 0 : account.ownerId();
         if ((role == ClinicRole.CUSTOMER && ownerId < 1)
                 || (role == ClinicRole.SHOP && !WorkspaceContext.valid(account.workspaceKey())))
             throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chưa sẵn sàng.");
@@ -366,11 +378,11 @@ class ClinicLogin {
         if (role == ClinicRole.SHOP) {
             if (!WorkspaceContext.valid(account.workspaceKey()))
                 throw new ApiException(403, "ACCOUNT_NOT_READY", "Khu quản lý shop chưa sẵn sàng.");
-            return ClinicSession.start(request, account.email(), role, true, false, 0, account.workspaceKey());
+            return ClinicSession.start(request, account.email(), role, true, 0, account.workspaceKey());
         }
         if (account.ownerId() == null || !account.approved())
             throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chủ nuôi chưa sẵn sàng.");
-        return ClinicSession.start(request, account.email(), ClinicRole.CUSTOMER, true, false, account.ownerId(), null);
+        return ClinicSession.start(request, account.email(), ClinicRole.CUSTOMER, true, account.ownerId(), null);
     }
 
     private GoogleIdToken verifyGoogleCredential(String credential) {

@@ -199,22 +199,30 @@ class GatewayController {
 
     @GetMapping("/api/shop/branch")
     Branch shopBranch(HttpServletRequest request) {
-        requireShopWorkspace(request);
-        return customers.call(true, () -> upstream.get(customers.base, BRANCHES + "/current", Branch.class));
+        var path = shopBranchPath(request);
+        return customers.call(true, () -> upstream.get(customers.base, path, Branch.class));
     }
 
     @PutMapping("/api/shop/branch")
     ResponseEntity<byte[]> updateShopBranch(@Valid @RequestBody BranchAddress address, HttpServletRequest request)
             throws IOException {
-        requireShopWorkspace(request);
-        return write(customers, BRANCHES + "/current", HttpMethod.PUT, address);
+        return write(customers, shopBranchPath(request), HttpMethod.PUT, address);
     }
 
     @GetMapping("/api/customer/pets/{code}/appointments")
     List<CustomerAppointment> customerAppointments(@PathVariable String code, HttpServletRequest request) {
         var pet = ownedPet(code, request);
         var history = new java.util.ArrayList<CustomerAppointment>();
-        for (var item : appointmentsFor(pet.id())) history.add(new CustomerAppointment(item, null));
+        var local = appointmentsFor(pet.id());
+        Branch main = null;
+        if (!local.isEmpty()) {
+            try {
+                main = publishedBranch(WorkspaceContext.MAIN_CLINIC);
+            } catch (ApiException error) {
+                if (error.status != 404) throw error;
+            }
+        }
+        for (var item : local) history.add(new CustomerAppointment(item, main));
         for (var route : branchPets(pet.id())) {
             var branch = new Branch(route.id(), route.name(), route.address());
             for (var item : withBranch(branch.id(), () -> appointmentsFor(route.petId())))
@@ -238,8 +246,9 @@ class GatewayController {
         var pet = ownedPet(code, request);
         var branch = publishedBranch(branchId);
         var route = branchPets(pet.id()).stream().filter(item -> item.id().equals(branch.id())).findFirst();
-        String path = "/api/appointments/available?vetId=" + vetId + "&date=" + date
-                + route.map(item -> "&petId=" + item.petId()).orElse("");
+        String petQuery = WorkspaceContext.MAIN_CLINIC.equals(branch.id()) ? "&petId=" + pet.id()
+                : route.map(item -> "&petId=" + item.petId()).orElse("");
+        String path = "/api/appointments/available?vetId=" + vetId + "&date=" + date + petQuery;
         return withBranch(branch.id(), () -> {
             vets.call(true, () -> upstream.get(vets.base, "/api/vets/" + vetId, JsonNode.class));
             return appointments.call(true, () -> upstream.get(appointments.base, path, JsonNode.class));
@@ -256,12 +265,15 @@ class GatewayController {
         WorkspaceContext.enter(branch.id());
         try {
             vets.call(true, () -> upstream.get(vets.base, "/api/vets/" + input.vetId(), JsonNode.class));
-            var prepared = customers.call(false, () -> upstream.exchange(customers.base,
-                    BRANCHES + "/pets/" + pet.id(), HttpMethod.POST, null, null));
-            if (!prepared.getStatusCode().is2xxSuccessful()) return prepared;
-            var route = json.readValue(prepared.getBody(), BranchPet.class);
+            long bookingPetId = pet.id();
+            if (!WorkspaceContext.MAIN_CLINIC.equals(branch.id())) {
+                var prepared = customers.call(false, () -> upstream.exchange(customers.base,
+                        BRANCHES + "/pets/" + pet.id(), HttpMethod.POST, null, null));
+                if (!prepared.getStatusCode().is2xxSuccessful()) return prepared;
+                bookingPetId = json.readValue(prepared.getBody(), BranchPet.class).petId();
+            }
             return write(appointments, "/api/appointments", HttpMethod.POST,
-                    new Booking(route.petId(), input.vetId(), input.startTime(), input.details()));
+                    new Booking(bookingPetId, input.vetId(), input.startTime(), input.details()));
         } finally {
             WorkspaceContext.clear();
         }
@@ -272,7 +284,7 @@ class GatewayController {
                                                  @RequestParam(required = false) String branchId,
                                                  HttpServletRequest request) throws IOException {
         var pet = ownedPet(code, request);
-        if (branchId == null) return cancelOwnedAppointment(pet.id(), id);
+        if (branchId == null || WorkspaceContext.MAIN_CLINIC.equals(branchId)) return cancelOwnedAppointment(pet.id(), id);
         var route = branchPets(pet.id()).stream().filter(item -> item.id().equals(branchId)).findFirst()
                 .orElseThrow(() -> ApiException.missing("Không tìm thấy lịch hẹn của thú cưng này."));
         WorkspaceContext.enter(route.id());
@@ -362,10 +374,11 @@ class GatewayController {
                 () -> upstream.get(customers.base, BRANCHES + "/pets/" + petId, BranchPet[].class)));
     }
 
-    private static void requireShopWorkspace(HttpServletRequest request) {
+    private static String shopBranchPath(HttpServletRequest request) {
         var identity = ClinicSession.current(request);
         if (identity == null || identity.role() != ClinicRole.SHOP || !WorkspaceContext.valid(identity.workspaceKey()))
             throw new ApiException(403, "FORBIDDEN", "Cần tài khoản shop để quản lý cơ sở.");
+        return BRANCHES + (WorkspaceContext.MAIN_CLINIC.equals(identity.workspaceKey()) ? "/main" : "/current");
     }
 
     private static <T> T withBranch(String id, Supplier<T> action) {

@@ -26,6 +26,8 @@ class ClinicAccounts {
                         @NotBlank @Size(max = 120) String displayName,
                         @NotBlank @Email @Size(max = 254) String email,
                         @NotBlank @Size(max = 32) String phone, @Size(max = 240) String address) {}
+    record LegacyShop(@NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9._-]{2,79}") String username,
+                      @NotBlank @Size(max = 120) String passwordHash) {}
     record GoogleRegistration(@NotBlank @Size(max = 255) String subject,
                               @NotBlank @Email @Size(max = 254) String email,
                               @Size(max = 120) String displayName,
@@ -73,6 +75,21 @@ class ClinicAccounts {
         } catch (DuplicateKeyException error) {
             throw new ApiException(409, "ACCOUNT_EXISTS", "Tên đăng nhập hoặc email này đã được sử dụng.");
         }
+    }
+
+    @PostMapping("/legacy-shop")
+    @Transactional
+    Account registerLegacyShop(@Valid @RequestBody LegacyShop input) {
+        if (WorkspaceContext.current() != null) throw ApiException.missing("Không tìm thấy đường dẫn.");
+        database.update("""
+                INSERT INTO public.clinic_accounts (role, username, password_hash, display_name, approved, workspace_key)
+                VALUES ('SHOP', ?, ?, 'Phòng khám chính', false, ?)
+                ON CONFLICT DO NOTHING
+                """, input.username(), input.passwordHash(), WorkspaceContext.MAIN_CLINIC);
+        var account = find(Role.SHOP, input.username());
+        if (!WorkspaceContext.MAIN_CLINIC.equals(account.workspaceKey()))
+            throw new ApiException(409, "ACCOUNT_EXISTS", "Tên đăng nhập đã thuộc về một shop khác.");
+        return account;
     }
 
     @GetMapping("/{role}/{username}")

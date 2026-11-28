@@ -50,12 +50,28 @@ class ClinicBranches {
     @PutMapping("/current")
     @Transactional
     Branch update(@Valid @RequestBody Address address) {
-        String id = requireWorkspace();
+        return update(requireWorkspace(), address);
+    }
+
+    private Branch update(String id, Address address) {
         database.update("""
                 UPDATE public.clinic_accounts SET branch_address = ?
                 WHERE role = 'SHOP' AND workspace_key = ?
                 """, address.address().strip(), id);
         return branch(id, false);
+    }
+
+    @GetMapping("/main")
+    Branch main() {
+        requireCentral();
+        return branch(WorkspaceContext.MAIN_CLINIC, false);
+    }
+
+    @PutMapping("/main")
+    @Transactional
+    Branch updateMain(@Valid @RequestBody Address address) {
+        requireCentral();
+        return update(WorkspaceContext.MAIN_CLINIC, address);
     }
 
     @GetMapping("/pets/{sourcePetId}")

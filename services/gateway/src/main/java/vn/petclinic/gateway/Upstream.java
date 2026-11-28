@@ -40,7 +40,7 @@ class Upstream {
         client = RestClient.builder().requestFactory(factory).defaultHeader("X-API-Key", key)
                 .requestInterceptor((request, body, execution) -> {
                     String workspace = WorkspaceContext.current();
-                    if (workspace != null) {
+                    if (workspace != null && !WorkspaceContext.MAIN_CLINIC.equals(workspace)) {
                         request.getHeaders().set(WorkspaceContext.HEADER, workspace);
                         request.getHeaders().set("X-API-Key", WorkspaceContext.key(secret, workspace));
                     }

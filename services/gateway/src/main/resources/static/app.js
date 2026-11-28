@@ -1143,7 +1143,7 @@ const views = { home: loadOverview, branch: loadShopBranch, owners: loadOwners, 
 async function navigate() {
   if (dashboard.hidden) return;
   const anchor = location.hash.slice(1);
-  const name = Object.hasOwn(views, anchor) && !(anchor === "branch" && session.administrator) ? anchor : "home";
+  const name = Object.hasOwn(views, anchor) ? anchor : "home";
   const current = ++loadVersion;
   for (const section of document.querySelectorAll(".panel")) section.hidden = section.id !== name;
   for (const link of dashboard.querySelectorAll("nav a")) {
@@ -1177,7 +1177,7 @@ async function enterDashboard(identity) {
   $("#account-role").textContent = identity.role === "CUSTOMER" ? "Chủ nuôi" : "Phòng khám";
   $("#shop-sidebar-avatar").textContent = initial;
   $("#shop-sidebar-name").textContent = identity.username;
-  $("#shop-branch-link").hidden = !isShop || identity.administrator;
+  $("#shop-branch-link").hidden = !isShop;
   $("#shop-welcome-title").textContent = "Chào mừng trở lại, " + identity.username;
   $("#customer-sidebar-avatar").textContent = initial;
   $("#customer-sidebar-name").textContent = identity.username;

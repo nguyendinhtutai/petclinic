@@ -7,6 +7,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 final class WorkspaceContext {
+    static final String MAIN_CLINIC = "00000000000000000000000000000000";
     static final String HEADER = "X-Petclinic-Workspace";
     private static final ThreadLocal<String> ACTIVE = new ThreadLocal<>();
 

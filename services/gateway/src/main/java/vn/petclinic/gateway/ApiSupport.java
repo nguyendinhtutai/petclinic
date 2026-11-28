@@ -115,7 +115,7 @@ class ApiKeyFilter extends OncePerRequestFilter {
             reject(response, 403, "FORBIDDEN", "Tài khoản không có quyền truy cập chức năng này.");
             return;
         }
-        if (session.role() == ClinicRole.SHOP && !session.administrator() && !WorkspaceContext.valid(session.workspaceKey())) {
+        if (session.role() == ClinicRole.SHOP && !WorkspaceContext.valid(session.workspaceKey())) {
             reject(response, 403, "WORKSPACE_REQUIRED", "Khu quản lý shop chưa sẵn sàng.");
             return;
         }
