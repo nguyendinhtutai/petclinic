@@ -368,4 +368,40 @@ class GatewayTest {
                 .andExpect(jsonPath("$.code").doesNotExist());
         verifyNoMoreInteractions(mail);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"SHOP,CUSTOMER", "CUSTOMER,SHOP"})
+    void sendsResetCodeWhenTheAccountUsesTheOtherLoginRole(String selectedRole, String registeredRole) throws Exception {
+        var mail = mock(org.springframework.mail.javamail.JavaMailSender.class);
+        var json = new ObjectMapper();
+        var login = new ClinicLogin("", "", "", "", 0, upstream, json, "http://customers",
+                "", "https://petclinic.example.com", "support@example.com", "smtp.example.com", "", mail);
+        var reset = MockMvcBuilders.standaloneSetup(login).setControllerAdvice(new ApiAdvice()).build();
+        String issue = "/api/internal/clinic-accounts/password-reset/issue";
+        when(upstream.exchange(eq("http://customers"), eq(issue), eq(HttpMethod.POST),
+                eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.notFound().build())
+                .thenReturn(ResponseEntity.ok("""
+                        {"email":"registered@example.com","displayName":"Example Account"}
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+        reset.perform(post("/api/auth/password-reset").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"%s","email":"registered@example.com"}
+                                """.formatted(selectedRole)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.code").doesNotExist()).andExpect(jsonPath("$.role").doesNotExist());
+
+        var requests = org.mockito.ArgumentCaptor.forClass(byte[].class);
+        verify(upstream, times(2)).exchange(eq("http://customers"), eq(issue), eq(HttpMethod.POST),
+                eq(MediaType.APPLICATION_JSON_VALUE), requests.capture());
+        var selected = json.readTree(requests.getAllValues().get(0));
+        var alternate = json.readTree(requests.getAllValues().get(1));
+        org.assertj.core.api.Assertions.assertThat(selected.path("role").asText()).isEqualTo(selectedRole);
+        org.assertj.core.api.Assertions.assertThat(alternate.path("role").asText()).isEqualTo(registeredRole);
+        org.assertj.core.api.Assertions.assertThat(alternate.path("tokenHash")).isEqualTo(selected.path("tokenHash"));
+        var sent = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        verify(mail).send(sent.capture());
+        org.assertj.core.api.Assertions.assertThat(sent.getValue().getTo()).containsExactly("registered@example.com");
+    }
 }

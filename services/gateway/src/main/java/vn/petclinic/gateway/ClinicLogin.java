@@ -316,6 +316,12 @@ class ClinicLogin {
                 role, sha256(token + ":" + code));
         var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/issue", HttpMethod.POST,
                 MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(issue));
+        if (result.getStatusCode().value() == 404) {
+            var alternateRole = role == ClinicRole.SHOP ? ClinicRole.CUSTOMER : ClinicRole.SHOP;
+            var alternateIssue = new PasswordResetIssue(issue.email(), issue.tokenHash(), alternateRole, issue.codeHash());
+            result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/issue", HttpMethod.POST,
+                    MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(alternateIssue));
+        }
         if (result.getStatusCode().value() == 404 || result.getStatusCode().value() == 429)
             return response;
         if (result.getStatusCode().value() != 200)
