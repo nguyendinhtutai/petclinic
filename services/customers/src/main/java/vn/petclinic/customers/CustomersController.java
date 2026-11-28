@@ -38,15 +38,18 @@ class CustomersController {
     private final Pets pets;
     private final PetTypes types;
     private final PetCodeService codes;
+    private final org.springframework.jdbc.core.JdbcTemplate database;
     private final String domain;
     private final byte[] secret;
 
     CustomersController(Owners owners, Pets pets, PetTypes types, PetCodeService codes,
+                        org.springframework.jdbc.core.JdbcTemplate database,
                         @Value("${clinic.public-domain}") String domain, @Value("${clinic.api-key}") String key) {
         this.owners = owners;
         this.pets = pets;
         this.types = types;
         this.codes = codes;
+        this.database = database;
         this.domain = domain;
         this.secret = key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
@@ -121,6 +124,11 @@ class CustomersController {
     @DeleteMapping("/pets/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void deletePet(@PathVariable @Positive long id) {
+        String workspace = WorkspaceContext.current();
+        if (workspace != null && Boolean.TRUE.equals(database.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM public.clinic_branch_pets WHERE workspace_key = ? AND branch_pet_id = ?)
+                """, Boolean.class, workspace, id)))
+            throw new ApiException(409, "PET_LINKED_TO_BRANCH", "Hồ sơ thú cưng đang liên kết với chức năng đặt lịch.");
         pets.delete(requirePet(id));
     }
 

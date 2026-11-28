@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=petclinic-qr-invoices">
-  <script type="module" src="/app.js?v=email-reset-code"></script>
+  <script type="module" src="/app.js?v=clinic-branches"></script>
 </head>
 <body>
   <header class="top">
@@ -432,13 +432,16 @@
               <h1>Bác sĩ phòng khám</h1>
               <p>Xem chuyên khoa và chọn bác sĩ khi đặt lịch cho thú cưng.</p>
             </header>
+            <label>Cơ sở khám<select id="customer-vet-branch"></select></label>
             <div id="customer-vet-list" class="vet-card-grid"></div>
           </section>
           <section id="customer-appointments" class="card customer-detail-section" hidden>
             <h2 id="customer-calendar-title">Lịch khám</h2>
             <form id="customer-booking" class="card">
               <h3>Đăng ký lịch khám</h3>
-              <p class="booking-hint">Chọn dịch vụ và khung giờ bạn có thể đến. Theo dõi xác nhận ở mục Lịch hẹn của tôi.</p>
+              <p class="booking-hint">Chọn cơ sở gần bạn, dịch vụ và khung giờ bạn có thể đến.</p>
+              <label>Cơ sở khám<select name="branchId" required></select></label>
+              <p id="customer-branch-address" class="muted" aria-live="polite"></p>
               <div class="split">
                 <label>Họ và tên chủ nuôi<input name="ownerName" autocomplete="name" maxlength="120" required></label>
                 <label>Số điện thoại liên hệ<input name="contactPhone" type="tel" autocomplete="tel" maxlength="32" required></label>
@@ -493,6 +496,9 @@
         <a href="#home" aria-current="page">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/></svg><span>Tổng quan</span>
         </a>
+        <a href="#branch" id="shop-branch-link" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Cơ sở của tôi</span>
+        </a>
         <a href="#owners">
           <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1.5A5.5 5.5 0 0 1 8 13h2a5.5 5.5 0 0 1 5.5 5.5V20M16 4.8a3.5 3.5 0 0 1 0 6.4m2 2.1a5.4 5.4 0 0 1 3.5 5.2V20"/></svg><span>Chủ nuôi</span>
         </a>
@@ -520,6 +526,16 @@
     <main class="customer-workspace shop-dashboard-workspace">
       <div class="customer-content shop-dashboard-content">
         <p id="notice" role="status" aria-live="polite" hidden></p>
+        <section id="branch" class="panel" hidden>
+          <h1>Cơ sở của tôi</h1>
+          <form id="shop-branch" class="card">
+            <p class="muted">Sau khi lưu địa chỉ, khách có thể chọn cơ sở này khi đặt lịch.</p>
+            <label>Tên cơ sở<input name="name" readonly></label>
+            <label>Địa chỉ cơ sở<input name="address" autocomplete="street-address" maxlength="240"
+              placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố" required></label>
+            <button>Lưu địa chỉ</button>
+          </form>
+        </section>
         <section id="home" class="panel">
         <header class="customer-overview-heading shop-overview-heading">
           <span class="customer-eyebrow">TỔNG QUAN</span>

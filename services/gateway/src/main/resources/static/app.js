@@ -30,6 +30,8 @@ let appointmentVersion = 0;
 let invoiceVersion = 0;
 let customerPet;
 let customerVets = [];
+let customerBranches = [];
+let branchVetVersion = 0;
 let customerQrUrls = new Map();
 let customerOverviewVersion = 0;
 let appointmentNames = { pets: new Map(), vets: new Map() };
@@ -311,19 +313,38 @@ async function saveVet(target) {
   message(id === undefined ? "Đã thêm bác sĩ." : "Đã cập nhật bác sĩ.");
 }
 
-async function loadCustomerVetDirectory() {
-  const vets = await api("/customer/vets");
-  customerVets = vets;
-  const target = $("#customer-vet-list");
-  target.replaceChildren();
-  if (!vets.length) {
-    target.append(element("p", "Phòng khám chưa có thông tin bác sĩ.", "vet-empty-state"));
-    return;
-  }
-  for (const vet of vets) target.append(vetCard(vet, "Đặt lịch", () => bookWithVet(vet)));
+function branchLabel(branch) {
+  return branch.name + " · " + branch.address;
 }
 
-function bookWithVet(vet) {
+async function loadCustomerBranches() {
+  customerBranches = await api("/customer/branches");
+  const placeholder = customerBranches.length ? "Chọn cơ sở" : "Chưa có cơ sở nhận lịch";
+  options(form("customer-booking").elements.branchId, customerBranches, branchLabel, placeholder);
+  options($("#customer-vet-branch"), customerBranches, branchLabel, placeholder);
+}
+
+async function loadCustomerVetDirectory() {
+  await loadCustomerBranches();
+  await showBranchVetDirectory();
+}
+
+async function showBranchVetDirectory() {
+  const select = $("#customer-vet-branch");
+  const branchId = select.value;
+  const target = $("#customer-vet-list");
+  target.replaceChildren();
+  if (!branchId) {
+    target.append(element("p", customerBranches.length ? "Chọn cơ sở để xem bác sĩ." : "Chưa có cơ sở nhận lịch."));
+    return;
+  }
+  const vets = await api("/customer/vets?" + new URLSearchParams({ branchId }));
+  if (select.value !== branchId) return;
+  if (!vets.length) target.append(element("p", "Cơ sở này chưa có thông tin bác sĩ.", "vet-empty-state"));
+  for (const vet of vets) target.append(vetCard(vet, "Đặt lịch", () => bookWithVet(vet, branchId)));
+}
+
+async function bookWithVet(vet, branchId) {
   if (!customerPet) {
     message("Chọn thú cưng trước khi đặt lịch với bác sĩ.");
     setCustomerView("customer-overview-view");
@@ -331,8 +352,10 @@ function bookWithVet(vet) {
     return;
   }
   const booking = form("customer-booking");
+  booking.elements.branchId.value = branchId;
   booking.elements.specialty.value = "";
-  selectCustomerVets();
+  await loadBookingVets();
+  if (booking.elements.branchId.value !== branchId) return;
   booking.elements.vetId.value = String(vet.id);
   setCustomerView("customer-appointments");
   $("#customer-appointments").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -893,11 +916,12 @@ async function loadCustomerReminders(pets) {
   list.replaceChildren();
   for (const { appointment, pet, time } of reminders.slice(0, 4)) {
     const item = element("article", undefined, "customer-reminder-item");
-    const label = time < now ? "Quá hạn" : dueToday.some((entry) => entry.appointment.id === appointment.id)
+    const label = time < now ? "Quá hạn" : dueToday.some((entry) => entry.appointment === appointment)
       ? "Hôm nay" : "Sắp tới";
     item.append(element("span", label, "customer-reminder-tag"),
       element("strong", pet.name),
       element("p", dateTime.format(new Date(appointment.startTime))));
+    if (appointment.branch) item.append(element("p", branchLabel(appointment.branch)));
     item.append(action("Mở lịch", async () => {
       await showCustomerPet(pet);
       await scrollCustomerTo("customer-appointments");
@@ -942,8 +966,8 @@ function setCustomerView(viewId, activeTarget = viewId) {
 }
 
 async function toggleCustomerPet(pet) {
-  if (customerPet !== pet) {
-    await showCustomerPet(pet);
+  if (customerPet !== pet || $("#customer-appointments").hidden) {
+    if (customerPet !== pet) await showCustomerPet(pet);
     await scrollCustomerTo("customer-appointments");
     return;
   }
@@ -971,6 +995,27 @@ function selectCustomerVets() {
   options(booking.elements.vetId, vets, (vet) => vet.name);
 }
 
+async function loadBookingVets() {
+  const booking = form("customer-booking");
+  const branchId = booking.elements.branchId.value;
+  const branch = customerBranches.find((item) => item.id === branchId);
+  const version = ++branchVetVersion;
+  resetCustomerSlots();
+  customerVets = [];
+  selectCustomerVets();
+  booking.elements.vetId.disabled = true;
+  $("#customer-load-slots").disabled = true;
+  $("#customer-branch-address").textContent = branch?.address ?? "";
+  if (!branchId) return;
+  const vets = await api("/customer/vets?" + new URLSearchParams({ branchId }));
+  if (version !== branchVetVersion || branchId !== booking.elements.branchId.value) return;
+  customerVets = vets;
+  selectCustomerVets();
+  booking.elements.vetId.disabled = false;
+  $("#customer-load-slots").disabled = !vets.length;
+  if (!vets.length) $("#customer-branch-address").textContent = branch.address + " · Chưa có bác sĩ nhận lịch.";
+}
+
 function bookingDetails(details) {
   const data = element("dl", undefined, "booking-details");
   for (const [label, value] of [["Dịch vụ", details.specialty], ["Chủ nuôi", details.ownerName],
@@ -988,11 +1033,13 @@ async function customerHistory() {
   records($("#customer-calendar"), appointments, (item) => {
     const row = [element("strong", dateTime.format(new Date(item.startTime))),
       element("span", statuses[item.status] ?? item.status, "state")];
+    row.push(element("span", item.branch ? branchLabel(item.branch) : "Phòng khám chính"));
     const actions = element("div", undefined, "record-actions");
     if (item.status === "BOOKED" || item.status === "CONFIRMED") {
       actions.append(action("Hủy lịch", async () => {
         if (!window.confirm("Hủy lịch khám của " + pet.name + "?")) return;
-        await api(path + "/" + item.id, { method: "PATCH" });
+        const query = item.branch ? "?" + new URLSearchParams({ branchId: item.branch.id }) : "";
+        await api(path + "/" + item.id + query, { method: "PATCH" });
         if (pet === customerPet) {
           resetCustomerSlots();
           await customerHistory().catch((error) => {
@@ -1022,11 +1069,8 @@ async function showCustomerPet(pet) {
   $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
   $("#customer-invoice-list").textContent = "Đang tải hóa đơn…";
   await Promise.all([
-    api("/customer/vets").then((vets) => {
-      if (pet === customerPet) {
-        customerVets = vets;
-        selectCustomerVets();
-      }
+    loadCustomerBranches().then(() => {
+      if (pet === customerPet) return loadBookingVets();
     }),
     customerHistory().catch((error) => {
       if (pet === customerPet) $("#customer-calendar").textContent = error.message;
@@ -1042,12 +1086,14 @@ async function showCustomerPet(pet) {
 
 async function customerSlots() {
   const booking = form("customer-booking");
-  for (const field of ["specialty", "vetId", "date"]) {
+  for (const field of ["branchId", "specialty", "vetId", "date"]) {
     if (!booking.elements[field].reportValidity()) return;
   }
   resetCustomerSlots();
   const pending = calendarVersion;
-  const params = new URLSearchParams({ vetId: value(booking, "vetId"), date: value(booking, "date") });
+  const params = new URLSearchParams({
+    branchId: value(booking, "branchId"), vetId: value(booking, "vetId"), date: value(booking, "date")
+  });
   const available = await api(customerPath() + "/appointments/available?" + params);
   if (pending === calendarVersion) {
     const upcoming = available.filter((slot) => new Date(slot.startTime).getTime() > Date.now());
@@ -1058,13 +1104,26 @@ async function customerSlots() {
   }
 }
 
-const views = { home: loadOverview, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
+async function loadShopBranch() {
+  const branch = await api("/shop/branch");
+  const target = form("shop-branch");
+  target.elements.name.value = branch.name;
+  target.elements.address.value = branch.address ?? "";
+}
+
+onSubmit("shop-branch", async (target) => {
+  const branch = await api("/shop/branch", { method: "PUT", body: { address: value(target, "address").trim() } });
+  target.elements.address.value = branch.address;
+  message("Đã lưu địa chỉ cơ sở.");
+});
+
+const views = { home: loadOverview, branch: loadShopBranch, owners: loadOwners, vets: loadVets, pets: loadPets, visits: loadVisits, appointments: loadBooking,
   billing: loadBilling };
 
 async function navigate() {
   if (dashboard.hidden) return;
   const anchor = location.hash.slice(1);
-  const name = Object.hasOwn(views, anchor) ? anchor : "home";
+  const name = Object.hasOwn(views, anchor) && !(anchor === "branch" && session.administrator) ? anchor : "home";
   const current = ++loadVersion;
   for (const section of document.querySelectorAll(".panel")) section.hidden = section.id !== name;
   for (const link of dashboard.querySelectorAll("nav a")) {
@@ -1098,6 +1157,7 @@ async function enterDashboard(identity) {
   $("#account-role").textContent = identity.role === "CUSTOMER" ? "Chủ nuôi" : "Phòng khám";
   $("#shop-sidebar-avatar").textContent = initial;
   $("#shop-sidebar-name").textContent = identity.username;
+  $("#shop-branch-link").hidden = !isShop || identity.administrator;
   $("#shop-welcome-title").textContent = "Chào mừng trở lại, " + identity.username;
   $("#customer-sidebar-avatar").textContent = initial;
   $("#customer-sidebar-name").textContent = identity.username;
@@ -1542,7 +1602,9 @@ onSubmit("customer-pet-add", async (target) => {
     message("Đã thêm " + added.name + ". Bạn có thể đặt lịch khám ngay.");
   }
 });
+$("#customer-vet-branch").addEventListener("change", () => run(showBranchVetDirectory));
 form("customer-booking").addEventListener("change", (event) => {
+  if (event.target.name === "branchId") run(loadBookingVets);
   if (event.target.name === "specialty") selectCustomerVets();
   if (["specialty", "vetId", "date"].includes(event.target.name)) resetCustomerSlots();
 });
@@ -1562,7 +1624,7 @@ onSubmit("customer-booking", async (target) => {
     const details = Object.fromEntries(["ownerName", "contactPhone", "petBreed", "specialty", "petCondition"]
       .map((field) => [field, value(target, field).trim()]));
     await api(customerPath() + "/appointments", {
-      method: "POST", body: { vetId: Number(value(target, "vetId")), startTime, details }
+      method: "POST", body: { branchId: value(target, "branchId"), vetId: Number(value(target, "vetId")), startTime, details }
     });
     message("Đã đặt lịch thành công. Phòng khám sẽ xác nhận lịch hẹn.");
     if (pet === customerPet) {

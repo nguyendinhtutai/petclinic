@@ -48,13 +48,18 @@ class GatewayController {
     record Appointment(long id, long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status,
                        BookingDetails details) {}
     record StatusChange(String status) {}
-    record BookingRequest(@NotNull @Positive Long vetId, @NotNull OffsetDateTime startTime, BookingDetails details) {}
+    record BookingRequest(@NotBlank String branchId, @NotNull @Positive Long vetId,
+                          @NotNull OffsetDateTime startTime, BookingDetails details) {}
+    record Branch(String id, String name, String address) {}
+    record BranchAddress(@NotBlank @Size(max = 240) String address) {}
+    record BranchPet(String id, String name, String address, long petId) {}
     record Booking(long petId, long vetId, OffsetDateTime startTime, BookingDetails details) {}
     record Health(String status) {}
     record CustomerAppointment(long id, OffsetDateTime startTime, OffsetDateTime endTime, String status,
-                               BookingDetails details) {
-        CustomerAppointment(Appointment appointment) {
-            this(appointment.id(), appointment.startTime(), appointment.endTime(), appointment.status(), appointment.details());
+                               BookingDetails details, Branch branch) {
+        CustomerAppointment(Appointment appointment, Branch branch) {
+            this(appointment.id(), appointment.startTime(), appointment.endTime(), appointment.status(),
+                    appointment.details(), branch);
         }
     }
     record PublicPet(String petCode, String name, LocalDate birthDate, long typeId, String breed) {
@@ -65,6 +70,7 @@ class GatewayController {
     record Details(Pet pet, Owner owner, List<Visit> visits, boolean visitsAvailable) {}
     record PublicDetails(PublicPet pet, String ownerName, String species, List<PublicVisit> visits, boolean visitsAvailable) {}
 
+    private static final String BRANCHES = "/api/internal/clinic-branches";
     private static final Pattern PET_CODE = Pattern.compile("PET-[0-9]{6,19}");
     private static final Pattern PROXY_PATH = Pattern.compile("/api/[a-z]+(?:/[a-zA-Z0-9_-]+)*/?");
     private final Upstream upstream;
@@ -185,25 +191,59 @@ class GatewayController {
                 .header("Cache-Control", "no-store").body(result.getBody());
     }
 
+    @GetMapping("/api/customer/branches")
+    Branch[] customerBranches(HttpServletRequest request) {
+        customerOwner(request);
+        return customers.call(true, () -> upstream.get(customers.base, BRANCHES, Branch[].class));
+    }
+
+    @GetMapping("/api/shop/branch")
+    Branch shopBranch(HttpServletRequest request) {
+        requireShopWorkspace(request);
+        return customers.call(true, () -> upstream.get(customers.base, BRANCHES + "/current", Branch.class));
+    }
+
+    @PutMapping("/api/shop/branch")
+    ResponseEntity<byte[]> updateShopBranch(@Valid @RequestBody BranchAddress address, HttpServletRequest request)
+            throws IOException {
+        requireShopWorkspace(request);
+        return write(customers, BRANCHES + "/current", HttpMethod.PUT, address);
+    }
+
     @GetMapping("/api/customer/pets/{code}/appointments")
     List<CustomerAppointment> customerAppointments(@PathVariable String code, HttpServletRequest request) {
         var pet = ownedPet(code, request);
-        return appointmentsFor(pet.id()).stream().map(CustomerAppointment::new).toList();
+        var history = new java.util.ArrayList<CustomerAppointment>();
+        for (var item : appointmentsFor(pet.id())) history.add(new CustomerAppointment(item, null));
+        for (var route : branchPets(pet.id())) {
+            var branch = new Branch(route.id(), route.name(), route.address());
+            for (var item : withBranch(branch.id(), () -> appointmentsFor(route.petId())))
+                history.add(new CustomerAppointment(item, branch));
+        }
+        history.sort(java.util.Comparator.comparing(CustomerAppointment::startTime));
+        return history;
     }
 
     @GetMapping("/api/customer/vets")
-    JsonNode customerVets(HttpServletRequest request) {
+    JsonNode customerVets(@RequestParam(required = false) String branchId, HttpServletRequest request) {
         customerOwner(request);
-        return vets.call(true, () -> upstream.get(vets.base, "/api/vets", JsonNode.class));
+        Supplier<JsonNode> list = () -> vets.call(true, () -> upstream.get(vets.base, "/api/vets", JsonNode.class));
+        return branchId == null ? list.get() : withBranch(publishedBranch(branchId).id(), list);
     }
 
     @GetMapping("/api/customer/pets/{code}/appointments/available")
     JsonNode customerSlots(@PathVariable String code, @RequestParam @Positive long vetId,
                            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-                           HttpServletRequest request) {
+                           @RequestParam String branchId, HttpServletRequest request) {
         var pet = ownedPet(code, request);
-        String path = "/api/appointments/available?petId=" + pet.id() + "&vetId=" + vetId + "&date=" + date;
-        return appointments.call(true, () -> upstream.get(appointments.base, path, JsonNode.class));
+        var branch = publishedBranch(branchId);
+        var route = branchPets(pet.id()).stream().filter(item -> item.id().equals(branch.id())).findFirst();
+        String path = "/api/appointments/available?vetId=" + vetId + "&date=" + date
+                + route.map(item -> "&petId=" + item.petId()).orElse("");
+        return withBranch(branch.id(), () -> {
+            vets.call(true, () -> upstream.get(vets.base, "/api/vets/" + vetId, JsonNode.class));
+            return appointments.call(true, () -> upstream.get(appointments.base, path, JsonNode.class));
+        });
     }
 
     @PostMapping("/api/customer/pets/{code}/appointments")
@@ -212,15 +252,39 @@ class GatewayController {
         var pet = ownedPet(code, request);
         if (!input.startTime().toInstant().isAfter(Instant.now()))
             throw ApiException.invalid("Vui lòng chọn khung giờ chưa qua.");
-        return write(appointments, "/api/appointments", HttpMethod.POST,
-                new Booking(pet.id(), input.vetId(), input.startTime(), input.details()));
+        var branch = publishedBranch(input.branchId());
+        WorkspaceContext.enter(branch.id());
+        try {
+            vets.call(true, () -> upstream.get(vets.base, "/api/vets/" + input.vetId(), JsonNode.class));
+            var prepared = customers.call(false, () -> upstream.exchange(customers.base,
+                    BRANCHES + "/pets/" + pet.id(), HttpMethod.POST, null, null));
+            if (!prepared.getStatusCode().is2xxSuccessful()) return prepared;
+            var route = json.readValue(prepared.getBody(), BranchPet.class);
+            return write(appointments, "/api/appointments", HttpMethod.POST,
+                    new Booking(route.petId(), input.vetId(), input.startTime(), input.details()));
+        } finally {
+            WorkspaceContext.clear();
+        }
     }
 
     @PatchMapping("/api/customer/pets/{code}/appointments/{id}")
     ResponseEntity<byte[]> cancelCustomerBooking(@PathVariable String code, @PathVariable @Positive long id,
+                                                 @RequestParam(required = false) String branchId,
                                                  HttpServletRequest request) throws IOException {
         var pet = ownedPet(code, request);
-        if (appointmentsFor(pet.id()).stream().noneMatch(item -> item.id() == id)) {
+        if (branchId == null) return cancelOwnedAppointment(pet.id(), id);
+        var route = branchPets(pet.id()).stream().filter(item -> item.id().equals(branchId)).findFirst()
+                .orElseThrow(() -> ApiException.missing("Không tìm thấy lịch hẹn của thú cưng này."));
+        WorkspaceContext.enter(route.id());
+        try {
+            return cancelOwnedAppointment(route.petId(), id);
+        } finally {
+            WorkspaceContext.clear();
+        }
+    }
+
+    private ResponseEntity<byte[]> cancelOwnedAppointment(long petId, long id) throws IOException {
+        if (appointmentsFor(petId).stream().noneMatch(item -> item.id() == id)) {
             throw ApiException.missing("Không tìm thấy lịch hẹn của thú cưng này.");
         }
         return write(appointments, "/api/appointments/" + id, HttpMethod.PATCH, new StatusChange("CANCELLED"));
@@ -286,6 +350,31 @@ class GatewayController {
 
     private boolean serviceHealth(Destination service) {
         return "UP".equals(upstream.get(service.base, "/actuator/health", Health.class).status());
+    }
+
+    private Branch publishedBranch(String id) {
+        if (!WorkspaceContext.valid(id)) throw ApiException.missing("Không tìm thấy cơ sở.");
+        return customers.call(true, () -> upstream.get(customers.base, BRANCHES + "/" + id, Branch.class));
+    }
+
+    private List<BranchPet> branchPets(long petId) {
+        return Arrays.asList(customers.call(true,
+                () -> upstream.get(customers.base, BRANCHES + "/pets/" + petId, BranchPet[].class)));
+    }
+
+    private static void requireShopWorkspace(HttpServletRequest request) {
+        var identity = ClinicSession.current(request);
+        if (identity == null || identity.role() != ClinicRole.SHOP || !WorkspaceContext.valid(identity.workspaceKey()))
+            throw new ApiException(403, "FORBIDDEN", "Cần tài khoản shop để quản lý cơ sở.");
+    }
+
+    private static <T> T withBranch(String id, Supplier<T> action) {
+        WorkspaceContext.enter(id);
+        try {
+            return action.get();
+        } finally {
+            WorkspaceContext.clear();
+        }
     }
 
     private List<Appointment> appointmentsFor(long petId) {

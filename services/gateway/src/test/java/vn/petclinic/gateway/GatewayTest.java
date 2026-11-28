@@ -131,6 +131,8 @@ class GatewayTest {
                         new GatewayController.Appointment(11, 1, start, start.plusMinutes(30), "BOOKED", null),
                         new GatewayController.Appointment(99, 9, start, start.plusMinutes(30), "CANCELLED", null)});
 
+        when(upstream.get("http://customers", "/api/internal/clinic-branches/pets/1", GatewayController.BranchPet[].class))
+                .thenReturn(new GatewayController.BranchPet[0]);
         mvc.perform(get("/api/customer/pets?ownerId=3").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].petCode").value("PET-000001"));
         mvc.perform(get("/api/customer/pets/PET-000001/appointments").session(session)).andExpect(status().isOk())
@@ -161,11 +163,11 @@ class GatewayTest {
         var csrf = new ObjectMapper().readTree(signedIn.getResponse().getContentAsString()).get("csrfToken").asText();
         mvc.perform(post("/api/customer/pets/PET-000009/appointments").session(session).header("X-CSRF-Token", csrf)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"vetId\":1,\"startTime\":\"2026-11-26T14:00:00+07:00\"}"))
+                .content("{\"branchId\":\"test\",\"vetId\":1,\"startTime\":\"2026-11-26T14:00:00+07:00\"}"))
                 .andExpect(status().isNotFound());
         mvc.perform(post("/api/customer/pets/PET-000001/appointments").session(session)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"vetId\":1,\"startTime\":\"2026-11-26T14:00:00+07:00\"}"))
+                .content("{\"branchId\":\"test\",\"vetId\":1,\"startTime\":\"2026-11-26T14:00:00+07:00\"}"))
                 .andExpect(status().isForbidden());
         verify(upstream, never()).exchange(eq("http://appointments"), eq("/api/appointments"),
                 eq(HttpMethod.POST), anyString(), any(byte[].class));
