@@ -97,20 +97,20 @@ class ClinicLogin {
     }
     record GoogleCredentials(@NotBlank @Size(max = 8192) String credential,
                              @Size(max = 120) String displayName, @Size(max = 32) String phone,
-                             @Size(max = 240) String address) {}
+                             @Size(max = 240) String address, ClinicRole role) {}
     record GoogleLinkCredentials(@NotBlank @Size(max = 8192) String credential,
                                  @NotBlank @Size(max = 254) String username,
-                                 @NotBlank @Size(max = 128) String password) {}
+                                 @NotBlank @Size(max = 128) String password, ClinicRole role) {}
     record GoogleProfileRequired(String email, String displayName) {}
-    record PasswordResetRequest(@NotBlank @Email @Size(max = 254) String email) {}
+    record PasswordResetRequest(@NotBlank @Email @Size(max = 254) String email, ClinicRole role) {}
     record PasswordResetCompletion(@NotBlank @Size(max = 128) String token,
                                    @NotBlank @Pattern(regexp = "(?=.*[a-zA-Z])(?=.*[0-9]).{6,128}") String password) {}
-    record PasswordResetIssue(String email, String tokenHash) {}
+    record PasswordResetIssue(String email, String tokenHash, ClinicRole role) {}
     record PasswordResetTarget(String email, String displayName) {}
     record PasswordResetToken(String tokenHash, String passwordHash) {}
-    record InternalGoogleRegistration(String subject, String email, String displayName, String phone, String address) {}
-    record InternalGoogleLink(String username, String passwordHash, long ownerId, String email,
-                              String subject, String displayName) {}
+    record InternalGoogleRegistration(String subject, String email, String displayName, String phone, String address, ClinicRole role) {}
+    record InternalGoogleLink(String username, String passwordHash, Long ownerId, String email,
+                              String subject, String displayName, ClinicRole role) {}
     record RegistrationResult(boolean approved) {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ClinicLogin.class);
@@ -235,7 +235,8 @@ class ClinicLogin {
         Object nameClaim = profile.get("name");
         String displayName = input.displayName() == null || input.displayName().isBlank()
                 ? nameClaim instanceof String name ? name : "" : input.displayName().strip();
-        var data = new InternalGoogleRegistration(profile.getSubject(), email, displayName, input.phone(), input.address());
+        var role = input.role() == null ? ClinicRole.CUSTOMER : input.role();
+        var data = new InternalGoogleRegistration(profile.getSubject(), email, displayName, input.phone(), input.address(), role);
         var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/google/sign-in", HttpMethod.POST,
                 MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
         if (result.getStatusCode().value() == 428)
@@ -246,7 +247,7 @@ class ClinicLogin {
                     "Không thể đăng nhập bằng tài khoản Google này.");
         var account = json.readValue(result.getBody(), StoredAccount.class);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(startCustomerSession(account, request));
+                .body(startGoogleSession(account, role, request));
     }
 
     @PostMapping(path = "/google/link", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -255,22 +256,28 @@ class ClinicLogin {
         if (googleVerifier == null) throw new ApiException(503, "GOOGLE_NOT_CONFIGURED", "Đăng nhập Google chưa được cấu hình.");
         var identity = verifyGoogleCredential(input.credential());
         var username = input.username().trim();
-        boolean builtIn = customer.isNamed(username);
-        var account = customer.verify(new Credentials(username, input.password(), ClinicRole.CUSTOMER), () -> {
+        var role = input.role() == null ? ClinicRole.CUSTOMER : input.role();
+        var login = role == ClinicRole.SHOP ? shop : customer;
+        boolean builtIn = login.isNamed(username);
+        var account = login.verify(new Credentials(username, input.password(), role), () -> {
             if (builtIn) {
-                var override = findAccount(ClinicRole.CUSTOMER, username);
-                return override == null ? customer.configured : override;
+                if (role == ClinicRole.SHOP) return null;
+                var override = findAccount(role, username);
+                return override == null ? login.configured : override;
             }
-            if (username.contains("@")) return findAccountByEmail(ClinicRole.CUSTOMER, username);
-            return findAccount(ClinicRole.CUSTOMER, username);
+            if (username.contains("@")) return findAccountByEmail(role, username);
+            return findAccount(role, username);
         });
         long ownerId = builtIn ? customerOwnerId : account.ownerId() == null ? 0 : account.ownerId();
-        if (ownerId < 1) throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chủ nuôi chưa sẵn sàng.");
-        String accountName = (account.username() == null ? customer.username : account.username()).toLowerCase(Locale.ROOT);
+        if ((role == ClinicRole.CUSTOMER && ownerId < 1)
+                || (role == ClinicRole.SHOP && !WorkspaceContext.valid(account.workspaceKey())))
+            throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chưa sẵn sàng.");
+        String accountName = (account.username() == null ? login.username : account.username()).toLowerCase(Locale.ROOT);
         String displayName = account.displayName() == null ? accountName : account.displayName();
-        var data = new InternalGoogleLink(accountName, LoginAccount.hash(input.password()), ownerId,
+        String passwordHash = role == ClinicRole.SHOP ? account.passwordHash() : LoginAccount.hash(input.password());
+        var data = new InternalGoogleLink(accountName, passwordHash, role == ClinicRole.SHOP ? null : ownerId,
                 identity.getPayload().getEmail().strip().toLowerCase(Locale.ROOT),
-                identity.getPayload().getSubject(), displayName);
+                identity.getPayload().getSubject(), displayName, role);
         var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/google/link", HttpMethod.POST,
                 MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(data));
         if (result.getStatusCode().value() != 200)
@@ -278,7 +285,7 @@ class ClinicLogin {
                     "Không thể liên kết Gmail với tài khoản này.");
         var linkedAccount = json.readValue(result.getBody(), StoredAccount.class);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(startCustomerSession(linkedAccount, request));
+                .body(startGoogleSession(linkedAccount, role, request));
     }
 
     @PostMapping(path = "/password-reset", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -289,7 +296,8 @@ class ClinicLogin {
         SECURE_RANDOM.nextBytes(random);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
         String tokenHash = sha256(token);
-        var issue = new PasswordResetIssue(input.email().strip().toLowerCase(Locale.ROOT), tokenHash);
+        var role = input.role() == null ? ClinicRole.CUSTOMER : input.role();
+        var issue = new PasswordResetIssue(input.email().strip().toLowerCase(Locale.ROOT), tokenHash, role);
         var result = upstream.exchange(customersUrl, ACCOUNT_PATH + "/password-reset/issue", HttpMethod.POST,
                 MediaType.APPLICATION_JSON_VALUE, json.writeValueAsBytes(issue));
         if (result.getStatusCode().value() == 404 || result.getStatusCode().value() == 429)
@@ -303,7 +311,7 @@ class ClinicLogin {
         mail.setSubject("Đặt lại mật khẩu PetClinic");
         mail.setText("Xin chào " + target.displayName() + ",\n\n"
                 + "Mở liên kết sau để đặt lại mật khẩu. Liên kết chỉ dùng một lần và hết hạn sau 15 phút:\n"
-                + publicBaseUrl + "/#reset=" + token + "\n\n"
+                + publicBaseUrl + "/#reset=" + token + (role == ClinicRole.SHOP ? "&role=SHOP" : "") + "\n\n"
                 + "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.");
         try {
             mailSender.send(mail);
@@ -345,7 +353,12 @@ class ClinicLogin {
         }
     }
 
-    private ClinicSession startCustomerSession(StoredAccount account, HttpServletRequest request) {
+    private ClinicSession startGoogleSession(StoredAccount account, ClinicRole role, HttpServletRequest request) {
+        if (role == ClinicRole.SHOP) {
+            if (!WorkspaceContext.valid(account.workspaceKey()))
+                throw new ApiException(403, "ACCOUNT_NOT_READY", "Khu quản lý shop chưa sẵn sàng.");
+            return ClinicSession.start(request, account.email(), role, true, false, 0, account.workspaceKey());
+        }
         if (account.ownerId() == null || !account.approved())
             throw new ApiException(403, "ACCOUNT_NOT_READY", "Tài khoản chủ nuôi chưa sẵn sàng.");
         return ClinicSession.start(request, account.email(), ClinicRole.CUSTOMER, true, false, account.ownerId(), null);

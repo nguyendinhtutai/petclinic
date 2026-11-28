@@ -160,4 +160,62 @@ class CustomersTest {
                         .contentType("application/json").content(completion))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void shopGoogleLinkAndPasswordRecoveryPreserveTheWorkspace() throws Exception {
+        String accounts = "/api/internal/clinic-accounts";
+        String email = "shop-recovery@gmail.com";
+        mvc.perform(post(accounts + "/SHOP").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"username":"shoprecovery","passwordHash":"shop-old","displayName":"Recovery Shop",
+                             "email":"shop-recovery@gmail.com","phone":"0900000042"}
+                            """)).andExpect(status().isCreated());
+
+        String workspace = database.queryForObject(
+                "SELECT workspace_key FROM clinic_accounts WHERE role = 'SHOP' AND username = 'shoprecovery'",
+                String.class);
+        String google = """
+                {"role":"SHOP","subject":"shop-google-subject","email":"shop-recovery@gmail.com"}
+                """;
+        mvc.perform(post(accounts + "/google/sign-in").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(google))
+                .andExpect(status().is(428));
+        String link = """
+                {"role":"SHOP","username":"shoprecovery","passwordHash":"%s",
+                 "email":"shop-recovery@gmail.com","subject":"shop-google-subject","displayName":"Recovery Shop"}
+                """;
+        mvc.perform(post(accounts + "/google/link").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(link.formatted("wrong")))
+                .andExpect(status().isConflict());
+        mvc.perform(post(accounts + "/google/link").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(link.formatted("shop-old")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.workspaceKey").value(workspace));
+        mvc.perform(post(accounts + "/google/sign-in").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(google))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.workspaceKey").value(workspace));
+
+        String token = "c".repeat(64);
+        String issue = """
+                {"role":"%s","email":"%s","tokenHash":"%s"}
+                """;
+        mvc.perform(post(accounts + "/password-reset/issue").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(issue.formatted("CUSTOMER", email, token)))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(accounts + "/password-reset/issue").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(issue.formatted("SHOP", email, token)))
+                .andExpect(status().isOk());
+        String complete = """
+                {"tokenHash":"%s","passwordHash":"shop-new"}
+                """.formatted(token);
+        mvc.perform(post(accounts + "/password-reset/complete").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(complete))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(accounts + "/password-reset/complete").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content(complete))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(accounts + "/SHOP/shoprecovery").header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.passwordHash").value("shop-new"))
+                .andExpect(jsonPath("$.workspaceKey").value(workspace));
+    }
+
 }

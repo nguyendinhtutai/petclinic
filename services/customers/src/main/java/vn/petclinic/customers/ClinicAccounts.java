@@ -30,15 +30,15 @@ class ClinicAccounts {
                               @NotBlank @Email @Size(max = 254) String email,
                               @Size(max = 120) String displayName,
                               @Size(max = 32) String phone,
-                              @Size(max = 240) String address) {}
+                              @Size(max = 240) String address, Role role) {}
     record GoogleLink(@NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9._-]{2,79}") String username,
-                      @NotBlank @Size(max = 120) String passwordHash, @jakarta.validation.constraints.Positive long ownerId,
+                      @NotBlank @Size(max = 120) String passwordHash, @jakarta.validation.constraints.Positive Long ownerId,
                       @NotBlank @Email @Size(max = 254) String email, @NotBlank @Size(max = 255) String subject,
-                      @NotBlank @Size(max = 120) String displayName) {}
+                      @NotBlank @Size(max = 120) String displayName, Role role) {}
     record Account(String passwordHash, Long ownerId, boolean approved, String username, String email,
                    String displayName, String googleSubject, String phone, String workspaceKey) {}
     record ResetIssue(@NotBlank @Email @Size(max = 254) String email,
-                      @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash) {}
+                      @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash, Role role) {}
     record ResetTarget(String email, String displayName) {}
     record ResetCompletion(@NotBlank @Pattern(regexp = "[a-f0-9]{64}") String tokenHash,
                            @NotBlank @Size(max = 120) String passwordHash) {}
@@ -94,6 +94,13 @@ class ClinicAccounts {
     @PostMapping("/google/sign-in")
     @Transactional
     Account google(@Valid @RequestBody GoogleRegistration input) {
+        if (input.role() == Role.SHOP) {
+            return database.query("""
+                    SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
+                    FROM clinic_accounts WHERE role = 'SHOP' AND google_subject = ? AND workspace_key IS NOT NULL
+                    """, ClinicAccounts::account, input.subject()).stream().findFirst()
+                    .orElseThrow(() -> new ApiException(428, "PROFILE_REQUIRED", "Cần liên kết tài khoản shop."));
+        }
         String email = normalizedEmail(input.email());
         var existing = database.query("""
                 SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
@@ -140,6 +147,8 @@ class ClinicAccounts {
     @Transactional
     Account linkGoogle(@Valid @RequestBody GoogleLink input) {
         String email = normalizedEmail(input.email());
+        if (input.role() == Role.SHOP) return linkShopGoogle(input, email);
+        if (input.ownerId() == null) throw ApiException.invalid("Thiếu mã chủ nuôi.");
         var existing = database.query("""
                 SELECT password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
                 FROM clinic_accounts WHERE role = 'CUSTOMER' AND username = ?
@@ -174,6 +183,22 @@ class ClinicAccounts {
                 """, ClinicAccounts::account, input.username()).get(0);
     }
 
+    private Account linkShopGoogle(GoogleLink input, String email) {
+        try {
+            return database.query("""
+                    UPDATE clinic_accounts SET email = ?, google_subject = ?
+                    WHERE role = 'SHOP' AND username = ? AND password_hash = ? AND workspace_key IS NOT NULL
+                        AND (email IS NULL OR lower(email) = ?)
+                        AND (google_subject IS NULL OR google_subject = ?)
+                    RETURNING password_hash, owner_id, approved, username, email, display_name, google_subject, phone, workspace_key
+                    """, ClinicAccounts::account, email, input.subject(), input.username(), input.passwordHash(),
+                    email, input.subject()).stream().findFirst()
+                    .orElseThrow(() -> new ApiException(409, "GOOGLE_ACCOUNT_LINKED", "Hãy dùng email đăng ký của shop."));
+        } catch (DuplicateKeyException error) {
+            throw new ApiException(409, "GOOGLE_ACCOUNT_LINKED", "Gmail đã được liên kết với tài khoản khác.");
+        }
+    }
+
     @GetMapping("/by-email")
     Account findByEmail(@RequestParam(defaultValue = "CUSTOMER") Role role, @RequestParam @Email @Size(max = 254) String email) {
         return database.query("""
@@ -186,23 +211,25 @@ class ClinicAccounts {
     @Transactional
     ResponseEntity<ResetTarget> issuePasswordReset(@Valid @RequestBody ResetIssue input) {
         String email = normalizedEmail(input.email());
+        String role = input.role() == Role.SHOP ? "SHOP" : "CUSTOMER";
         var account = database.query("""
                 SELECT username, display_name FROM clinic_accounts
-                WHERE role = 'CUSTOMER' AND lower(email) = ?
-                """, (row, index) -> new String[]{row.getString(1), row.getString(2)}, email)
+                WHERE role = ? AND lower(email) = ? AND (role <> 'SHOP' OR workspace_key IS NOT NULL)
+                FOR UPDATE
+                """, (row, index) -> new String[]{row.getString(1), row.getString(2)}, role, email)
                 .stream().findFirst();
         if (account.isEmpty()) return ResponseEntity.notFound().build();
 
         var target = account.get();
         Integer recent = database.queryForObject("""
                 SELECT count(*) FROM clinic_password_reset_tokens
-                WHERE role = 'CUSTOMER' AND username = ? AND created_at > now() - interval '1 hour'
-                """, Integer.class, target[0]);
+                WHERE role = ? AND username = ? AND created_at > now() - interval '1 hour'
+                """, Integer.class, role, target[0]);
         if (recent != null && recent >= 3) throw new ApiException(429, "RESET_RATE_LIMIT", "Vui lòng thử lại sau.");
         database.update("""
                 INSERT INTO clinic_password_reset_tokens (token_hash, role, username, expires_at)
-                VALUES (?, 'CUSTOMER', ?, ?)
-                """, input.tokenHash(), target[0], OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(15));
+                VALUES (?, ?, ?, ?)
+                """, input.tokenHash(), role, target[0], OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(15));
         return ResponseEntity.ok(new ResetTarget(email, target[1]));
     }
 
@@ -210,18 +237,28 @@ class ClinicAccounts {
     @Transactional
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void completePasswordReset(@Valid @RequestBody ResetCompletion input) {
-        var username = database.query("""
-                SELECT username FROM clinic_password_reset_tokens
-                WHERE token_hash = ? AND role = 'CUSTOMER' AND expires_at > now() AND used_at IS NULL
-                FOR UPDATE
-                """, (row, index) -> row.getString(1), input.tokenHash()).stream().findFirst()
-                .orElseThrow(() -> ApiException.invalid("Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn."));
-        database.update("UPDATE clinic_accounts SET password_hash = ? WHERE role = 'CUSTOMER' AND username = ?",
-                input.passwordHash(), username);
+        var account = database.query("""
+                SELECT a.role, a.username FROM clinic_accounts a JOIN clinic_password_reset_tokens t
+                    ON a.role = t.role AND a.username = t.username
+                WHERE t.token_hash = ? AND t.expires_at > now() AND t.used_at IS NULL
+                FOR UPDATE OF a
+                """, (row, index) -> new String[]{row.getString(1), row.getString(2)}, input.tokenHash()).stream().findFirst()
+                .orElseThrow(ClinicAccounts::invalidReset);
+        int redeemed = database.update("""
+                UPDATE clinic_password_reset_tokens SET used_at = now()
+                WHERE token_hash = ? AND expires_at > now() AND used_at IS NULL
+                """, input.tokenHash());
+        if (redeemed != 1) throw invalidReset();
+        database.update("UPDATE clinic_accounts SET password_hash = ? WHERE role = ? AND username = ?",
+                input.passwordHash(), account[0], account[1]);
         database.update("""
                 UPDATE clinic_password_reset_tokens SET used_at = now()
-                WHERE role = 'CUSTOMER' AND username = ? AND used_at IS NULL
-                """, username);
+                WHERE role = ? AND username = ? AND used_at IS NULL
+                """, account[0], account[1]);
+    }
+
+    private static ApiException invalidReset() {
+        return ApiException.invalid("Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
     }
 
     private static Account account(java.sql.ResultSet row, int index) throws java.sql.SQLException {

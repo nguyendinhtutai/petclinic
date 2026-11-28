@@ -1166,9 +1166,9 @@ function loginMode(registration) {
   target.elements.displayName.required = registration;
   target.elements.email.required = registration;
   target.elements.phone.required = registration;
-  $("#google-auth").hidden = shop || registration;
-  $("#google-divider").hidden = shop || registration;
-  $("#forgot-password").hidden = shop || registration;
+  $("#google-auth").hidden = registration;
+  $("#google-divider").hidden = registration;
+  $("#forgot-password").hidden = registration;
   $("#google-profile-fields").hidden = true;
   $("#google-link-fields").hidden = true;
   $("#google-create-fields").hidden = false;
@@ -1204,10 +1204,7 @@ async function loadGoogleAuthConfig() {
   script.src = "https://accounts.google.com/gsi/client";
   script.async = true;
   script.defer = true;
-  script.onload = () => {
-    maybeRenderGoogleButton();
-    if (loginScreen.open) loginMode(registering);
-  };
+  script.onload = maybeRenderGoogleButton;
   script.onerror = () => {
     if (loginScreen.open) message("Không tải được dịch vụ đăng nhập Google. Hãy thử đăng nhập bằng email.");
   };
@@ -1216,8 +1213,11 @@ async function loadGoogleAuthConfig() {
 
 async function startGoogleLogin(credential) {
   if (!credential) throw new Error("Google không trả về thông tin đăng nhập.");
+  if (!loginScreen.open || registering || !passwordResetScreen.hidden) return;
+  const role = loginRole;
   pendingGoogleCredential = credential;
-  const result = await api("/auth/google", { method: "POST", body: { credential } });
+  const result = await api("/auth/google", { method: "POST", body: { credential, role } });
+  if (!loginScreen.open || loginRole !== role || pendingGoogleCredential !== credential) return;
   if (result.csrfToken) {
     await enterDashboard(result);
     return;
@@ -1231,6 +1231,15 @@ async function startGoogleLogin(credential) {
   $("#login-submit").hidden = true;
   $("#toggle-registration").hidden = true;
   $("#google-profile-fields").hidden = false;
+  if (role === "SHOP") {
+    $("#google-profile-hint").textContent = "Lần đầu dùng Google? Hãy xác nhận mật khẩu của tài khoản shop để liên kết.";
+    $("#login-hint").textContent = "Liên kết tài khoản shop với Google.";
+    $("#google-link-username").value = result.email;
+    $("#google-link-toggle").click();
+    $("#google-link-password").focus();
+    return;
+  }
+  $("#google-profile-hint").textContent = "Đăng nhập Google lần đầu. Bổ sung thông tin để tạo hồ sơ chủ nuôi.";
   $("#google-create-fields").hidden = false;
   $("#google-link-fields").hidden = true;
   $("#google-link-toggle").hidden = false;
@@ -1246,6 +1255,7 @@ async function completeGoogleRegistration() {
   if (!fields.every((field) => field.reportValidity())) return;
   const identity = await api("/auth/google", { method: "POST", body: {
     credential: pendingGoogleCredential,
+    role: "CUSTOMER",
     displayName: $("#google-profile-name").value.trim(),
     phone: $("#google-profile-phone").value.trim(),
     address: $("#google-profile-address").value.trim()
@@ -1259,7 +1269,7 @@ async function completeGoogleLink() {
   if (!username.reportValidity() || !password.reportValidity()) return;
   try {
     const identity = await api("/auth/google/link", { method: "POST", body: {
-      credential: pendingGoogleCredential, username: username.value.trim(), password: password.value
+      credential: pendingGoogleCredential, role: loginRole, username: username.value.trim(), password: password.value
     } });
     await enterDashboard(identity);
   } finally {
@@ -1268,7 +1278,7 @@ async function completeGoogleLink() {
 }
 
 onSubmit("password-reset-request", async (target) => {
-  await api("/auth/password-reset", { method: "POST", body: { email: value(target, "email").trim() } });
+  await api("/auth/password-reset", { method: "POST", body: { email: value(target, "email").trim(), role: loginRole } });
   message("Nếu email có tài khoản, liên kết đặt lại mật khẩu sẽ được gửi trong ít phút.");
 });
 onSubmit("password-reset-complete", async (target) => {
@@ -1299,7 +1309,7 @@ $("#login-home").addEventListener("click", () => loginScreen.close());
 $("#close-login").addEventListener("click", () => loginScreen.close());
 $("#toggle-registration").addEventListener("click", () => loginMode(!registering));
 $("#google-signin-fallback").addEventListener("click", () => {
-  message("Đăng nhập Google chưa được cấu hình. Hãy thêm GOOGLE_CLIENT_ID vào tools/local/.env để bật tính năng này.", true);
+  message("Đăng nhập Google chưa được cấu hình. Bạn có thể đăng nhập bằng email.", true);
 });
 $("#show-login-password").addEventListener("click", () => {
   const password = $("#login-password");
@@ -1567,11 +1577,11 @@ window.addEventListener("hashchange", navigate);
 window.addEventListener("pageshow", (event) => {
   if (event.persisted && session) location.reload();
 });
-const resetLink = location.hash.match(/^#reset=([A-Za-z0-9_-]{32,128})$/);
+const resetLink = location.hash.match(/^#reset=([A-Za-z0-9_-]{32,128})(&role=SHOP)?$/);
 if (resetLink) {
   passwordResetToken = resetLink[1];
   history.replaceState(null, "", location.pathname + location.search);
-  loginRole = "CUSTOMER";
+  loginRole = resetLink[2] ? "SHOP" : "CUSTOMER";
   loginMode(false);
   form("login-form").hidden = true;
   passwordResetScreen.hidden = false;
@@ -1584,4 +1594,4 @@ if (resetLink) {
   loginScreen.showModal();
 }
 loadGoogleAuthConfig().catch((error) => console.error("Could not load Google sign-in configuration.", error));
-restoreSession();
+if (!resetLink) restoreSession();
