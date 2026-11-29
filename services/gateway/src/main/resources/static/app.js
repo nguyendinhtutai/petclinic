@@ -1250,8 +1250,8 @@ async function customerHistory() {
   if (pet !== customerPet) return;
   records($("#customer-calendar"), appointments, (item) => {
     const row = [element("strong", dateTime.format(new Date(item.startTime))),
+      element("span", item.branch ? branchLabel(item.branch) : "Phòng khám chính"),
       element("span", statuses[item.status] ?? item.status, "state")];
-    row.push(element("span", item.branch ? branchLabel(item.branch) : "Phòng khám chính"));
     const actions = element("div", undefined, "appointment-footer");
     if (item.status === "BOOKED" || item.status === "CONFIRMED") {
       actions.append(action("Hủy lịch", async () => {

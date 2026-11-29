@@ -661,7 +661,6 @@ textarea { font: inherit; color: inherit; border: 1px solid #aec4b9; border-radi
 .record-disclosure[name="pet-details"] > .owner-summary { grid-template-columns: minmax(0, 1fr) 10rem; }
 .owner-summary:has(> .owner-toggle:only-child) { display: flex; padding: .2rem 0; }
 .invoice-summary { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .65fr) 9rem 8.7rem; }
-.invoice-summary > .state { justify-self: center; }
 .owner-summary::-webkit-details-marker { display: none; }
 .owner-summary .owner-toggle { color: var(--green); border: 1px solid #aebfb6; border-radius: 10px; padding: .6rem 1rem; font-weight: 680; }
 .owner-summary:hover .owner-toggle, .record-disclosure[open] .owner-toggle { background: var(--mint); }
@@ -1544,6 +1543,7 @@ body.customer-dashboard-active > .top { display: none; }
 .customer-reminder-list { display: grid; gap: .55rem; margin-top: .7rem; }
 .customer-reminder-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .8rem; padding: .7rem .8rem; border: 1px solid #e8edf0; border-radius: 10px; }
 .customer-reminder-item > strong { grid-column: 1; }
+.customer-reminder-item > .state { grid-column: 1; justify-self: start; }
 .customer-reminder-item > p { grid-column: 1; margin: 0; color: #748190; font-size: .78rem; }
 .customer-reminder-item > button { grid-column: 2; grid-row: 1 / span 3; padding: .48rem .7rem; font-size: .75rem; }
 .customer-reminder-tag { grid-column: 1; color: #94620f; font-size: .65rem; font-weight: 900; text-transform: uppercase; }
@@ -2530,8 +2530,22 @@ body.shop-dashboard-active > .top { display: none; }
 .appointment-timeline small { font-variant-numeric: tabular-nums; }
 .appointment-group { margin-block: 1.25rem; }
 .appointment-record.records .record { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
-.appointment-heading { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
+.appointment-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 9rem;
+  gap: .5rem 1rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.appointment-heading > strong { font-variant-numeric: tabular-nums; }
+.appointment-heading > .state { justify-self: start; }
+@container (max-width: 40rem) {
+  .appointment-heading { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .appointment-heading > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .appointment-heading > .state { grid-column: 2; grid-row: 1; }
+}
 .appointment-footer { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; }
+.appointment-footer:empty { display: none; }
 .appointment-footer .cancel-appointment { margin-inline-start: auto; }
 .appointment-record .detail-disclosure { width: 100%; }
 #service-edit-dialog { max-width: min(28rem, calc(100% - 2rem)); border: 1px solid var(--line); border-radius: .8rem; padding: 1.25rem; }
