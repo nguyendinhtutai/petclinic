@@ -61,9 +61,11 @@ class BillingController {
                         @Size(max = 120) String branchName, @Size(max = 240) String branchAddress) {}
     record Visit(long petId) {}
     record VisitIdentity(long id, long petId) {}
-    record InvoiceSummary(long id, long visitId, String ownerName, String petName, Instant createdAt, long total, boolean paid) {
+    record InvoiceSummary(long id, long visitId, String ownerName, String petName, Instant createdAt, long total, boolean paid,
+                          String branchName, String branchAddress) {
         InvoiceSummary(Invoice value) {
-            this(value.id, value.visitId, value.ownerName, value.petName, value.createdAt, value.total, value.paid);
+            this(value.id, value.visitId, value.ownerName, value.petName, value.createdAt, value.total, value.paid,
+                    value.branchName, value.branchAddress);
         }
     }
     record Pet(String name, long ownerId) {}

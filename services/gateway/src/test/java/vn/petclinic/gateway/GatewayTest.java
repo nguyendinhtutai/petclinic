@@ -148,6 +148,35 @@ class GatewayTest {
         mvc.perform(get("/api/customer/pets/PET-000009/appointments").session(session)).andExpect(status().isNotFound());
         mvc.perform(get("/api/customer/pets/PET-000009/invoices?date=2026-11-26").session(session)).andExpect(status().isNotFound());
         var json = new ObjectMapper();
+        String otherBranch = "1".repeat(32);
+        when(upstream.get("http://customers", "/api/internal/clinic-branches/main", GatewayController.Branch.class))
+                .thenReturn(new GatewayController.Branch(WorkspaceContext.MAIN_CLINIC, "Main Clinic", null));
+        when(upstream.get("http://customers", "/api/internal/clinic-branches/pets/1", GatewayController.BranchPet[].class))
+                .thenReturn(new GatewayController.BranchPet[]{
+                        new GatewayController.BranchPet(otherBranch, "Second Clinic", "20 Main Street", 21)});
+        when(upstream.get("http://billing", "/api/invoices?petId=1&date=2026-11-26", com.fasterxml.jackson.databind.JsonNode.class))
+                .thenAnswer(call -> {
+                    org.assertj.core.api.Assertions.assertThat(WorkspaceContext.current()).isNull();
+                    return json.readTree("[{\"id\":4,\"paid\":false,\"createdAt\":\"2026-11-26T07:00:00Z\"}]");
+                });
+        when(upstream.get("http://billing", "/api/invoices?petId=21&date=2026-11-26", com.fasterxml.jackson.databind.JsonNode.class))
+                .thenAnswer(call -> {
+                    org.assertj.core.api.Assertions.assertThat(WorkspaceContext.current()).isEqualTo(otherBranch);
+                    return json.readTree("[{\"id\":4,\"paid\":true,\"createdAt\":\"2026-11-26T08:00:00Z\"}]");
+                });
+        mvc.perform(get("/api/customer/pets/PET-000001/invoices?date=2026-11-26").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].invoice.paid").value(true))
+                .andExpect(jsonPath("$[0].branch.name").value("Second Clinic"))
+                .andExpect(jsonPath("$[1].invoice.paid").value(false))
+                .andExpect(jsonPath("$[1].branch.name").value("Main Clinic"));
+        when(upstream.get("http://billing", "/api/invoices/4/for-pet/21", com.fasterxml.jackson.databind.JsonNode.class))
+                .thenAnswer(call -> {
+                    org.assertj.core.api.Assertions.assertThat(WorkspaceContext.current()).isEqualTo(otherBranch);
+                    return json.createObjectNode().put("paid", true);
+                });
+        mvc.perform(get("/api/customer/pets/PET-000001/invoices/4").param("branchId", otherBranch).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paid").value(true));
         when(upstream.get("http://billing", "/api/invoices/4/for-pet/1", com.fasterxml.jackson.databind.JsonNode.class))
                 .thenReturn(json.createObjectNode().put("paid", false));
         when(upstream.get("http://billing", "/api/invoices/5/for-pet/1", com.fasterxml.jackson.databind.JsonNode.class))

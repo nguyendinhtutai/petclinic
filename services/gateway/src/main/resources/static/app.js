@@ -28,6 +28,7 @@ let calendarVersion = 0;
 let petVersion = 0;
 let appointmentVersion = 0;
 let invoiceVersion = 0;
+let customerInvoiceVersion = 0;
 let customerPet;
 let customerVets = [];
 let customerBranches = [];
@@ -799,8 +800,9 @@ async function loadInvoices() {
   const filter = form("invoice-filter");
   if (!filter.elements.date.value) filter.elements.date.value = today();
   const items = await api("/invoices?" + filters(filter));
+  const branch = items.some((invoice) => !invoice.branchName) ? await api("/shop/branch").catch(() => null) : null;
   if (current !== invoiceVersion) return;
-  records($("#invoice-list"), items, (invoice) => [invoiceDisclosure(invoice)], "Không có hóa đơn phù hợp.");
+  records($("#invoice-list"), items, (invoice) => [invoiceDisclosure(invoice, undefined, branch)], "Không có hóa đơn phù hợp.");
 }
 
 function paymentState(invoice) {
@@ -809,8 +811,16 @@ function paymentState(invoice) {
   return status;
 }
 
-function invoiceSummary(invoice) {
-  return [element("strong", "#" + invoice.id + " · " + invoice.petName),
+function invoiceBranchLabel(invoice, branch) {
+  return invoice.branchName ? branchLabel({ name: invoice.branchName, address: invoice.branchAddress })
+    : branch ? branchLabel(branch) : "Phòng khám chính";
+}
+
+function invoiceSummary(invoice, branch) {
+  const name = element("div", undefined, "invoice-summary-name");
+  name.append(element("strong", "#" + invoice.id + " · " + invoice.petName),
+    element("span", invoiceBranchLabel(invoice, branch), "invoice-summary-branch"));
+  return [name,
     element("span", dateTime.format(new Date(invoice.createdAt))), element("span", currency.format(invoice.total), "amount"),
     paymentState(invoice)];
 }
@@ -836,12 +846,17 @@ function invoiceLines(items) {
 }
 
 function invoiceDisclosure(invoice, customerPath, branch) {
-  const query = branch ? "?" + new URLSearchParams({ branchId: branch.id }) : "";
+  const query = customerPath && branch ? "?" + new URLSearchParams({ branchId: branch.id }) : "";
   const path = (customerPath ?? "") + "/invoices/" + invoice.id;
-  const disclosure = detailDisclosure(customerPath ? "customer-invoices" : "shop-invoices", invoiceSummary(invoice),
-    async (target) => showInvoice(await api(path + query), target, customerPath, branch));
+  const disclosure = detailDisclosure(customerPath ? "customer-invoices" : "shop-invoices", invoiceSummary(invoice, branch),
+    async (target) => {
+      const current = await api(path + query);
+      $(".payment-state", disclosure).replaceWith(paymentState(current));
+      await showInvoice(current, target, customerPath, branch);
+    });
   $("summary", disclosure).classList.add("invoice-summary");
   disclosure.dataset.invoiceId = invoice.id;
+  disclosure.dataset.branchId = branch?.id ?? "";
   return disclosure;
 }
 
@@ -855,9 +870,8 @@ async function showInvoice(invoice, target = $("#invoice-result-content"), custo
     element("h2", "Hóa đơn #" + invoice.id),
     element("p", invoice.ownerName + " · " + invoice.petName),
     element("p", "Ngày lập " + dateTime.format(new Date(invoice.createdAt)) + " · Lượt khám #" + invoice.visitId),
-    element("p", "Cơ sở khám: " + (invoice.branchName
-      ? branchLabel({ name: invoice.branchName, address: invoice.branchAddress })
-      : branch ? branchLabel(branch) : customerPath ? "Phòng khám chính" : branchLabel(await api("/shop/branch")))),
+    element("p", "Cơ sở khám: " + invoiceBranchLabel(invoice, branch ?? (!customerPath && !invoice.branchName
+      ? await api("/shop/branch").catch(() => null) : null))),
     invoiceLines(invoice.items),
     element("p", "Tổng tiền " + currency.format(invoice.total)),
     paymentState(invoice)
@@ -1288,6 +1302,7 @@ async function showCustomerPet(pet) {
   $("#customer-calendar-title").textContent = pet.name + " · " + pet.petCode;
   $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
   $("#customer-invoice-list").replaceChildren();
+  delete $("#customer-invoice-list").dataset.date;
   await Promise.all([
     loadCustomerBranches().then(() => {
       if (pet === customerPet) return loadBookingVets();
@@ -1307,14 +1322,23 @@ async function loadCustomerInvoices() {
   if (!field.value) field.value = today();
   const date = field.value;
   const target = $("#customer-invoice-list");
-  target.textContent = "Đang tải hóa đơn…";
+  const current = ++customerInvoiceVersion;
+  if (target.dataset.date !== date) target.textContent = "Đang tải hóa đơn…";
   try {
     const rows = await api(path + "/invoices?" + new URLSearchParams({ date }));
-    if (pet === customerPet && date === field.value)
+    if (current === customerInvoiceVersion && pet === customerPet && date === field.value) {
+      const opened = target.querySelector("details[data-invoice-id][open]");
       records(target, rows, ({ invoice, branch }) => [invoiceDisclosure(invoice, path, branch)],
         "Không có hóa đơn trong ngày này.");
+      target.dataset.date = date;
+      if (opened) {
+        const match = Array.from(target.querySelectorAll("details[data-invoice-id]")).find((row) =>
+          row.dataset.invoiceId === opened.dataset.invoiceId && row.dataset.branchId === opened.dataset.branchId);
+        if (match) match.open = true;
+      }
+    }
   } catch (error) {
-    if (pet === customerPet && date === field.value) target.textContent = error.message;
+    if (current === customerInvoiceVersion && pet === customerPet && date === field.value) target.textContent = error.message;
   }
 }
 
@@ -1845,6 +1869,10 @@ onSubmit("customer-pet-add", async (target) => {
 });
 $("#customer-price-branch").addEventListener("change", () => run(loadCustomerPrices));
 $("#customer-invoice-date").addEventListener("change", () => run(loadCustomerInvoices));
+$("#customer-invoice-refresh").addEventListener("click", (event) => run(loadCustomerInvoices, event.currentTarget));
+window.addEventListener("focus", () => {
+  if (!customerScreen.hidden && !$("#customer-invoices").hidden && customerPet) loadCustomerInvoices();
+});
 $("#customer-vet-branch").addEventListener("change", () => run(showBranchVetDirectory));
 form("customer-booking").addEventListener("change", (event) => {
   if (event.target.name === "branchId") run(loadBookingVets);

@@ -329,7 +329,7 @@ class GatewayController {
         var result = new java.util.ArrayList<CustomerInvoice>();
         Branch main;
         try {
-            main = publishedBranch(WorkspaceContext.MAIN_CLINIC);
+            main = customers.call(true, () -> upstream.get(customers.base, BRANCHES + "/main", Branch.class));
         } catch (ApiException error) {
             if (error.status != 404) throw error;
             main = null;
