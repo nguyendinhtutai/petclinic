@@ -856,7 +856,7 @@ function invoiceDisclosure(invoice, customerPath, branch) {
     });
   $("summary", disclosure).classList.add("invoice-summary");
   disclosure.dataset.invoiceId = invoice.id;
-  disclosure.dataset.branchId = branch?.id ?? "";
+  disclosure.dataset.invoicePath = path + query;
   return disclosure;
 }
 
@@ -1020,6 +1020,9 @@ async function loadCustomerPetTypes() {
 
 async function loadCustomerPets(preferredCode) {
   const pets = await api("/customer/pets");
+  options($("#customer-invoice-pet"), pets.map((pet) => ({ ...pet, id: pet.petCode })),
+    (pet) => pet.name + " · " + pet.petCode, "Tất cả thú cưng");
+  if (!$("#customer-invoices").hidden) await loadCustomerInvoices();
   for (const url of customerQrUrls.values()) URL.revokeObjectURL(url);
   customerQrUrls.clear();
   const target = $("#customer-pets");
@@ -1164,8 +1167,7 @@ async function loadCustomerReminders(pets) {
 }
 
 async function scrollCustomerTo(id) {
-  const detailsView = id === "customer-appointments" || id === "customer-invoices";
-  if (detailsView && !customerPet) {
+  if (id === "customer-appointments" && !customerPet) {
     message("Chọn thú cưng hoặc thêm hồ sơ để tiếp tục.");
     setCustomerView("customer-overview-view");
     $("#customer-pets-panel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1208,8 +1210,8 @@ async function toggleCustomerPet(pet) {
   setCustomerView("customer-overview-view");
 }
 
-function customerPath() {
-  return "/customer/pets/" + encodeURIComponent(customerPet.petCode);
+function customerPath(petCode = customerPet.petCode) {
+  return "/customer/pets/" + encodeURIComponent(petCode);
 }
 
 function resetCustomerSlots() {
@@ -1301,44 +1303,44 @@ async function showCustomerPet(pet) {
   booking.elements.date.value = today();
   $("#customer-calendar-title").textContent = pet.name + " · " + pet.petCode;
   $("#customer-calendar").textContent = "Đang tải lịch hẹn…";
-  $("#customer-invoice-list").replaceChildren();
-  delete $("#customer-invoice-list").dataset.date;
   await Promise.all([
     loadCustomerBranches().then(() => {
       if (pet === customerPet) return loadBookingVets();
     }),
     customerHistory().catch((error) => {
       if (pet === customerPet) $("#customer-calendar").textContent = error.message;
-    }),
-    ...($("#customer-invoices").hidden ? [] : [loadCustomerInvoices()])
+    })
   ]);
 }
 
 async function loadCustomerInvoices() {
-  const pet = customerPet;
-  if (!pet) return;
-  const path = customerPath();
+  const filter = $("#customer-invoice-pet");
   const field = $("#customer-invoice-date");
   if (!field.value) field.value = today();
   const date = field.value;
+  const petCode = filter.value;
+  const paths = petCode ? [customerPath(petCode)] : Array.from(filter.options)
+    .map((option) => option.value).filter(Boolean).map((code) => customerPath(code));
   const target = $("#customer-invoice-list");
   const current = ++customerInvoiceVersion;
-  if (target.dataset.date !== date) target.textContent = "Đang tải hóa đơn…";
-  try {
-    const rows = await api(path + "/invoices?" + new URLSearchParams({ date }));
-    if (current === customerInvoiceVersion && pet === customerPet && date === field.value) {
-      const opened = target.querySelector("details[data-invoice-id][open]");
-      records(target, rows, ({ invoice, branch }) => [invoiceDisclosure(invoice, path, branch)],
-        "Không có hóa đơn trong ngày này.");
-      target.dataset.date = date;
-      if (opened) {
-        const match = Array.from(target.querySelectorAll("details[data-invoice-id]")).find((row) =>
-          row.dataset.invoiceId === opened.dataset.invoiceId && row.dataset.branchId === opened.dataset.branchId);
-        if (match) match.open = true;
-      }
-    }
-  } catch (error) {
-    if (current === customerInvoiceVersion && pet === customerPet && date === field.value) target.textContent = error.message;
+  const selection = date + ":" + petCode;
+  if (target.dataset.selection !== selection) target.textContent = "Đang tải hóa đơn…";
+  const query = new URLSearchParams({ date });
+  const results = await Promise.allSettled(paths.map(async (path) =>
+    (await api(path + "/invoices?" + query)).map((row) => ({ ...row, path }))));
+  if (current !== customerInvoiceVersion || date !== field.value || petCode !== filter.value) return;
+  const rows = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+  const error = results.find((result) => result.status === "rejected");
+  rows.sort((a, b) => Date.parse(b.invoice.createdAt) - Date.parse(a.invoice.createdAt));
+  const openedPath = target.querySelector("details[data-invoice-path][open]")?.dataset.invoicePath;
+  records(target, rows, ({ invoice, branch, path }) => [invoiceDisclosure(invoice, path, branch)],
+    error ? "Chưa tải được hóa đơn." : paths.length ? "Không có hóa đơn trong ngày này." : "Tài khoản chưa có thú cưng.");
+  target.dataset.selection = selection;
+  if (error) target.append(element("p", "Một số hóa đơn chưa tải được. " + error.reason.message, "warning"));
+  if (openedPath) {
+    const match = Array.from(target.querySelectorAll("details[data-invoice-path]")).find((row) =>
+      row.dataset.invoicePath === openedPath);
+    if (match) match.open = true;
   }
 }
 
@@ -1867,9 +1869,10 @@ onSubmit("customer-pet-add", async (target) => {
 });
 $("#customer-price-branch").addEventListener("change", () => run(loadCustomerPrices));
 $("#customer-invoice-date").addEventListener("change", () => run(loadCustomerInvoices));
+$("#customer-invoice-pet").addEventListener("change", () => run(loadCustomerInvoices));
 $("#customer-invoice-refresh").addEventListener("click", (event) => run(loadCustomerInvoices, event.currentTarget));
 window.addEventListener("focus", () => {
-  if (!customerScreen.hidden && !$("#customer-invoices").hidden && customerPet) loadCustomerInvoices();
+  if (!customerScreen.hidden && !$("#customer-invoices").hidden) loadCustomerInvoices();
 });
 $("#customer-vet-branch").addEventListener("change", () => run(showBranchVetDirectory));
 form("customer-booking").addEventListener("change", (event) => {

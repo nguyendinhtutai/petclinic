@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=invoice-branch-sync">
-  <script type="module" src="/app.js?v=customer-display-name"></script>
+  <script type="module" src="/app.js?v=customer-invoice-pet-filter"></script>
 </head>
 <body>
   <header class="top">
@@ -487,6 +487,7 @@
           <section id="customer-invoices" class="card customer-detail-section" hidden>
             <h2>Hóa đơn của tôi</h2>
             <div class="inline">
+              <label>Thú cưng<select id="customer-invoice-pet"><option value="">Tất cả thú cưng</option></select></label>
               <label>Ngày lập<input id="customer-invoice-date" type="date" required></label>
               <button id="customer-invoice-refresh" class="secondary" type="button">Cập nhật hóa đơn</button>
             </div>
