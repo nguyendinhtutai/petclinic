@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=password-visibility">
-  <script type="module" src="/app.js?v=appointment-day-sync"></script>
+  <script type="module" src="/app.js?v=shop-display-name"></script>
 </head>
 <body>
   <header class="top">
@@ -540,10 +540,10 @@
           <h1>Cơ sở của tôi</h1>
           <form id="shop-branch" class="card">
             <p class="muted">Sau khi lưu địa chỉ, khách có thể chọn cơ sở này khi đặt lịch.</p>
-            <label>Tên cơ sở<input name="name" readonly></label>
+            <label>Tên shop<input name="name" autocomplete="organization" maxlength="120" required></label>
             <label>Địa chỉ cơ sở<input name="address" autocomplete="street-address" maxlength="240"
-              placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố" required></label>
-            <button>Lưu địa chỉ</button>
+              placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố"></label>
+            <button>Lưu thông tin</button>
           </form>
         </section>
         <section id="home" class="panel">

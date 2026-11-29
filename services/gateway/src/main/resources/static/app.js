@@ -1340,16 +1340,30 @@ async function customerSlots() {
 
 async function loadShopBranch() {
   const branch = await api("/shop/branch");
+  renderShopName(branch.name);
   const target = form("shop-branch");
   target.elements.name.value = branch.name;
   target.elements.address.value = branch.address ?? "";
 }
 
 onSubmit("shop-branch", async (target) => {
-  const branch = await api("/shop/branch", { method: "PUT", body: { address: value(target, "address").trim() } });
-  target.elements.address.value = branch.address;
-  message("Đã lưu địa chỉ cơ sở.");
+  const name = value(target, "name").trim();
+  const address = value(target, "address").trim();
+  const branch = await api("/shop/branch", { method: "PUT", body: { name, address: address || undefined } });
+  target.elements.name.value = branch.name;
+  target.elements.address.value = branch.address ?? "";
+  renderShopName(branch.name);
+  message("Đã lưu thông tin cơ sở.");
 });
+
+function renderShopName(name) {
+  const label = name?.trim() || "Phòng khám của bạn";
+  $("#shop-sidebar-avatar").textContent = label.charAt(0).toUpperCase();
+  $("#shop-sidebar-name").textContent = label;
+  $("#shop-welcome-title").textContent = "Chào mừng trở lại, " + label;
+  $("#staff-name").textContent = label;
+  $("#account-avatar").textContent = label.charAt(0).toUpperCase();
+}
 
 const views = { home: loadOverview, branch: loadShopBranch, owners: loadOwners, vets: loadVets, pets: loadPets, appointments: loadBooking,
   billing: loadBilling };
@@ -1389,10 +1403,7 @@ async function enterDashboard(identity) {
   const initial = identity.username.trim().charAt(0).toUpperCase() || "P";
   $("#account-avatar").textContent = initial;
   $("#account-role").textContent = identity.role === "CUSTOMER" ? "Chủ nuôi" : "Phòng khám";
-  $("#shop-sidebar-avatar").textContent = initial;
-  $("#shop-sidebar-name").textContent = identity.username;
   $("#shop-branch-link").hidden = !isShop;
-  $("#shop-welcome-title").textContent = "Chào mừng trở lại, " + identity.username;
   $("#customer-sidebar-avatar").textContent = initial;
   $("#customer-sidebar-name").textContent = identity.username;
   if (!customerScreen.hidden) {
@@ -1402,7 +1413,11 @@ async function enterDashboard(identity) {
   if (!customerScreen.hidden) await run(() => Promise.all([
     loadCustomerPetTypes(), loadCustomerPets(), loadCustomerContact()
   ]));
-  if (!dashboard.hidden) await navigate();
+  if (!dashboard.hidden) {
+    renderShopName();
+    if (location.hash !== "#branch") await run(loadShopBranch);
+    await navigate();
+  }
 }
 
 async function restoreSession() {

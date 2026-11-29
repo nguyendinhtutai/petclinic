@@ -162,6 +162,39 @@ class CustomersTest {
     }
 
     @Test
+    void updatesShopNameWithoutPublishingOrChangingAnotherShop() throws Exception {
+        for (String username : new String[]{"rename-shop", "other-shop"}) {
+            mvc.perform(post("/api/internal/clinic-accounts/SHOP").header("X-API-Key", "CHANGE_ME")
+                            .contentType("application/json").content("""
+                                {"username":"%s","passwordHash":"shop-hash","displayName":"Original Shop",
+                                 "email":"%s@example.com","phone":"0900000042"}
+                                """.formatted(username, username)))
+                    .andExpect(status().isCreated());
+        }
+        String workspace = database.queryForObject(
+                "SELECT workspace_key FROM clinic_accounts WHERE role = 'SHOP' AND username = 'rename-shop'",
+                String.class);
+        String branch = "/api/internal/clinic-branches/current";
+        String workspaceKey = WorkspaceContext.key("CHANGE_ME".getBytes(java.nio.charset.StandardCharsets.UTF_8), workspace);
+        mvc.perform(put(branch).header("X-API-Key", workspaceKey).header(WorkspaceContext.HEADER, workspace)
+                        .contentType("application/json").content("{\"name\":\"  Updated Shop  \"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Updated Shop"))
+                .andExpect(jsonPath("$.address").isEmpty());
+        mvc.perform(put(branch).header("X-API-Key", workspaceKey).header(WorkspaceContext.HEADER, workspace)
+                        .contentType("application/json").content("{\"address\":\"123 Clinic Street\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Updated Shop"));
+        mvc.perform(put(branch).header("X-API-Key", workspaceKey).header(WorkspaceContext.HEADER, workspace)
+                        .contentType("application/json").content("{\"name\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/internal/clinic-branches/" + workspace).header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Updated Shop"))
+                .andExpect(jsonPath("$.address").value("123 Clinic Street"));
+        assertThat(database.queryForObject(
+                "SELECT display_name FROM clinic_accounts WHERE role = 'SHOP' AND username = 'other-shop'",
+                String.class)).isEqualTo("Original Shop");
+    }
+
+    @Test
     void shopGoogleLinkAndPasswordRecoveryPreserveTheWorkspace() throws Exception {
         String accounts = "/api/internal/clinic-accounts";
         String email = "shop-recovery@gmail.com";

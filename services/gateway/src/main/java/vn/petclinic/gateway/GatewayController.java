@@ -51,7 +51,7 @@ class GatewayController {
     record BookingRequest(@NotBlank String branchId, @NotNull @Positive Long vetId,
                           @NotNull OffsetDateTime startTime, BookingDetails details) {}
     record Branch(String id, String name, String address) {}
-    record BranchAddress(@NotBlank @Size(max = 240) String address) {}
+    record BranchUpdate(@Size(max = 120) String name, @Size(max = 240) String address) {}
     record BranchPet(String id, String name, String address, long petId) {}
     record Booking(long petId, long vetId, OffsetDateTime startTime, BookingDetails details) {}
     record Health(String status) {}
@@ -215,9 +215,9 @@ class GatewayController {
     }
 
     @PutMapping("/api/shop/branch")
-    ResponseEntity<byte[]> updateShopBranch(@Valid @RequestBody BranchAddress address, HttpServletRequest request)
+    ResponseEntity<byte[]> updateShopBranch(@Valid @RequestBody BranchUpdate input, HttpServletRequest request)
             throws IOException {
-        return write(customers, shopBranchPath(request), HttpMethod.PUT, address);
+        return write(customers, shopBranchPath(request), HttpMethod.PUT, input);
     }
 
     @GetMapping("/api/customer/pets/{code}/appointments")

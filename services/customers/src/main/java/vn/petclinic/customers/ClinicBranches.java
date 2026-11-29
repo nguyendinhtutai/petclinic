@@ -1,7 +1,6 @@
 package vn.petclinic.customers;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
@@ -14,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/internal/clinic-branches")
 class ClinicBranches {
     record Branch(String id, String name, String address) {}
-    record Address(@NotBlank @Size(max = 240) String address) {}
+    record BranchUpdate(@Size(max = 120) String name, @Size(max = 240) String address) {}
     record RoutedPet(String id, String name, String address, long petId) {}
     record SourcePet(String name, LocalDate birthDate, String type, String breed, long ownerId, String owner, String phone) {}
 
@@ -49,15 +48,20 @@ class ClinicBranches {
 
     @PutMapping("/current")
     @Transactional
-    Branch update(@Valid @RequestBody Address address) {
-        return update(requireWorkspace(), address);
+    Branch update(@Valid @RequestBody BranchUpdate input) {
+        return update(requireWorkspace(), input);
     }
 
-    private Branch update(String id, Address address) {
+    private Branch update(String id, BranchUpdate input) {
+        String name = input.name() == null ? null : input.name().strip();
+        String address = input.address() == null ? null : input.address().strip();
+        if ((name == null && address == null) || "".equals(name) || "".equals(address))
+            throw new ApiException(400, "INVALID_INPUT", "Nhập tên shop hoặc địa chỉ hợp lệ.");
         database.update("""
-                UPDATE public.clinic_accounts SET branch_address = ?
+                UPDATE public.clinic_accounts
+                SET display_name = COALESCE(?, display_name), branch_address = COALESCE(?, branch_address)
                 WHERE role = 'SHOP' AND workspace_key = ?
-                """, address.address().strip(), id);
+                """, name, address, id);
         return branch(id, false);
     }
 
@@ -69,9 +73,9 @@ class ClinicBranches {
 
     @PutMapping("/main")
     @Transactional
-    Branch updateMain(@Valid @RequestBody Address address) {
+    Branch updateMain(@Valid @RequestBody BranchUpdate input) {
         requireCentral();
-        return update(WorkspaceContext.MAIN_CLINIC, address);
+        return update(WorkspaceContext.MAIN_CLINIC, input);
     }
 
     @GetMapping("/pets/{sourcePetId}")
