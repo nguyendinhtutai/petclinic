@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=invoice-branch-sync">
-  <script type="module" src="/app.js?v=invoice-branch-sync"></script>
+  <script type="module" src="/app.js?v=customer-display-name"></script>
 </head>
 <body>
   <header class="top">
@@ -379,6 +379,13 @@
               <span class="customer-eyebrow">TỔNG QUAN</span>
               <h1 id="customer-welcome-title">Chào mừng đến PetClinic</h1>
               <p>Quản lý hồ sơ, lịch khám và hóa đơn của những người bạn nhỏ.</p>
+              <details>
+                <summary>Đổi tên hiển thị</summary>
+                <form id="customer-display-name" class="inline">
+                  <label>Tên hiển thị<input name="displayName" maxlength="120" required></label>
+                  <button type="submit">Lưu tên</button>
+                </form>
+              </details>
             </header>
             <section class="customer-welcome-panel">
               <div>

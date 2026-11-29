@@ -52,6 +52,25 @@ class CustomersTest {
     }
 
     @Test
+    void storesDisplayNameSeparatelyFromOwnerName() throws Exception {
+        var owner = mvc.perform(post("/api/owners").header("X-API-Key", "CHANGE_ME")
+                        .contentType("application/json").content("""
+                            {"name":"Owner name","phone":"0900000049","address":"Ha Noi"}
+                            """)).andExpect(status().isCreated()).andReturn();
+        long id = json.readTree(owner.getResponse().getContentAsString()).path("id").asLong();
+        String path = "/api/internal/owners/" + id + "/display-name";
+        mvc.perform(get(path).header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("Owner name"));
+        mvc.perform(put(path).header("X-API-Key", "CHANGE_ME").contentType("application/json")
+                        .content("{\"displayName\":\"  New display name  \"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("New display name"));
+        mvc.perform(get(path).header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("New display name"));
+        mvc.perform(get("/api/owners/" + id).header("X-API-Key", "CHANGE_ME"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Owner name"));
+    }
+
+    @Test
     void storesShopContactAndAssignsWorkspace() throws Exception {
         mvc.perform(post("/api/internal/clinic-accounts/SHOP").header("X-API-Key", "CHANGE_ME")
                         .contentType("application/json").content("""

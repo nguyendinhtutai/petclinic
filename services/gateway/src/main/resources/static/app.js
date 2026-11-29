@@ -1428,14 +1428,12 @@ async function enterDashboard(identity) {
   $("#account-avatar").textContent = initial;
   $("#account-role").textContent = identity.role === "CUSTOMER" ? "Chủ nuôi" : "Phòng khám";
   $("#shop-branch-link").hidden = !isShop;
-  $("#customer-sidebar-avatar").textContent = initial;
-  $("#customer-sidebar-name").textContent = identity.username;
   if (!customerScreen.hidden) {
     setCustomerView("customer-overview-view");
-    $("#customer-welcome-title").textContent = "Chào mừng trở lại, " + identity.username;
+    renderCustomerDisplayName("");
   }
   if (!customerScreen.hidden) await run(() => Promise.all([
-    loadCustomerPetTypes(), loadCustomerPets(), loadCustomerContact()
+    loadCustomerPetTypes(), loadCustomerPets(), loadCustomerContact(), loadCustomerDisplayName()
   ]));
   if (!dashboard.hidden) {
     renderShopName();
@@ -1886,6 +1884,30 @@ async function loadCustomerContact() {
   if (!booking.elements.ownerName.value) booking.elements.ownerName.value = contact.name;
   if (!booking.elements.contactPhone.value) booking.elements.contactPhone.value = contact.phone;
 }
+
+function renderCustomerDisplayName(name) {
+  const label = name || "Chủ nuôi";
+  const initial = label.charAt(0).toUpperCase();
+  $("#customer-sidebar-name").textContent = label;
+  $("#customer-sidebar-avatar").textContent = initial;
+  $("#customer-welcome-title").textContent = "Chào mừng trở lại, " + label;
+  $("#staff-name").textContent = label;
+  $("#account-avatar").textContent = initial;
+  form("customer-display-name").elements.displayName.value = name;
+}
+
+async function loadCustomerDisplayName() {
+  const { displayName } = await api("/customer/display-name");
+  renderCustomerDisplayName(displayName);
+}
+
+onSubmit("customer-display-name", async (target) => {
+  const name = value(target, "displayName").trim();
+  if (!name) throw new Error("Nhập tên hiển thị.");
+  const { displayName } = await api("/customer/display-name", { method: "PUT", body: { displayName: name } });
+  renderCustomerDisplayName(displayName);
+  message("Đã lưu tên hiển thị.");
+});
 
 onSubmit("customer-booking", async (target) => {
   const startTime = value(target, "startTime");

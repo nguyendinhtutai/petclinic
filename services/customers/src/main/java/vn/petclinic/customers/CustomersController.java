@@ -33,6 +33,7 @@ class CustomersController {
         PetView(Pet pet) { this(pet.id, pet.petCode, pet.name, pet.birthDate, pet.typeId, pet.ownerId, pet.breed); }
     }
     record TypeView(long id, String name) {}
+    record DisplayName(@NotBlank @Size(max = 120) String displayName) {}
 
     private final Owners owners;
     private final Pets pets;
@@ -64,6 +65,22 @@ class CustomersController {
     @GetMapping("/owners/{id}")
     OwnerView owner(@PathVariable @Positive long id) {
         return new OwnerView(requireOwner(id));
+    }
+
+    @GetMapping("/internal/owners/{id}/display-name")
+    DisplayName displayName(@PathVariable @Positive long id) {
+        return database.query("""
+                SELECT COALESCE(display_name, name) FROM owners WHERE id = ?
+                """, (row, index) -> new DisplayName(row.getString(1)), id).stream().findFirst()
+                .orElseThrow(() -> ApiException.missing("Không tìm thấy chủ nuôi."));
+    }
+
+    @PutMapping("/internal/owners/{id}/display-name")
+    DisplayName updateDisplayName(@PathVariable @Positive long id, @Valid @RequestBody DisplayName input) {
+        String name = input.displayName().strip();
+        if (database.update("UPDATE owners SET display_name = ? WHERE id = ?", name, id) == 0)
+            throw ApiException.missing("Không tìm thấy chủ nuôi.");
+        return new DisplayName(name);
     }
 
     @PostMapping("/owners")

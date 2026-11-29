@@ -44,6 +44,7 @@ class GatewayController {
                     @NotNull @Positive Long typeId, @Size(max = 120) String breed) {}
     record NewPet(String name, LocalDate birthDate, long typeId, long ownerId, String breed) {}
     record CustomerContact(String name, String phone) {}
+    record DisplayName(@NotBlank @Size(max = 120) String displayName) {}
     record BookingDetails(String ownerName, String contactPhone, String petBreed, String specialty, String petCondition) {}
     record Appointment(long id, long petId, OffsetDateTime startTime, OffsetDateTime endTime, String status,
                        BookingDetails details) {}
@@ -182,6 +183,18 @@ class GatewayController {
         long id = customerOwner(request);
         var owner = customers.call(true, () -> upstream.get(customers.base, "/api/owners/" + id, Owner.class));
         return new CustomerContact(owner.name(), owner.phone());
+    }
+
+    @GetMapping("/api/customer/display-name")
+    DisplayName customerDisplayName(HttpServletRequest request) {
+        String path = "/api/internal/owners/" + customerOwner(request) + "/display-name";
+        return customers.call(true, () -> upstream.get(customers.base, path, DisplayName.class));
+    }
+
+    @PutMapping("/api/customer/display-name")
+    ResponseEntity<byte[]> updateCustomerDisplayName(@Valid @RequestBody DisplayName input,
+                                                     HttpServletRequest request) throws IOException {
+        return write(customers, "/api/internal/owners/" + customerOwner(request) + "/display-name", HttpMethod.PUT, input);
     }
 
     @PostMapping("/api/customer/pets")

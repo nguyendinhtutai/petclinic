@@ -123,6 +123,23 @@ class GatewayTest {
         mvc.perform(get("/api/owners").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/api/pet-details/PET-000001").session(session)).andExpect(status().isForbidden());
         mvc.perform(post("/api/invoices").session(session)).andExpect(status().isForbidden());
+        mvc.perform(put("/api/customer/display-name").session(session)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"New name\"}"))
+                .andExpect(status().isForbidden());
+        var namePath = "/api/internal/owners/2/display-name";
+        var nameBody = "{\"displayName\":\"New name\"}";
+        when(upstream.get("http://customers", namePath, GatewayController.DisplayName.class))
+                .thenReturn(new GatewayController.DisplayName("Original name"));
+        when(upstream.exchange(eq("http://customers"), eq(namePath), eq(HttpMethod.PUT),
+                eq(MediaType.APPLICATION_JSON_VALUE), any(byte[].class)))
+                .thenReturn(ResponseEntity.ok(nameBody.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        mvc.perform(get("/api/customer/display-name").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName").value("Original name"));
+        mvc.perform(put("/api/customer/display-name").session(session)
+                        .header("X-CSRF-Token", new ObjectMapper().readTree(signedIn.getResponse().getContentAsString())
+                                .path("csrfToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON).content(nameBody))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("New name"));
 
         var own = new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2, null);
         var other = new GatewayController.Pet(9, "PET-000009", "Mây", LocalDate.of(2022, 1, 4), 1, 3, null);
