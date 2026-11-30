@@ -144,8 +144,24 @@ class GatewayController {
         var types = customers.call(true, () -> upstream.get(customers.base, "/api/pets/types", PetType[].class));
         var species = Arrays.stream(types).filter(type -> type.id() == pet.typeId()).map(PetType::name).findFirst().orElse(null);
         var history = history(pet.id());
-        var publicVisits = history.visits().stream().map(visit -> new PublicVisit(visit.visitDate(), visit.description())).toList();
-        return new PublicDetails(new PublicPet(pet), names[names.length - 1], species, publicVisits, history.available());
+        var publicVisits = new java.util.ArrayList<>(history.visits().stream()
+                .map(visit -> new PublicVisit(visit.visitDate(), visit.description())).toList());
+        boolean available = history.available();
+        if (WorkspaceContext.current() == null) {
+            try {
+                for (var route : branchPets(pet.id())) {
+                    var branchHistory = withBranch(route.id(), () -> history(route.petId()));
+                    available &= branchHistory.available();
+                    // Branch notes can include free-form booking information. Publish only the visit date.
+                    for (var visit : branchHistory.visits())
+                        publicVisits.add(new PublicVisit(visit.visitDate(), "Đã khám tại cơ sở"));
+                }
+            } catch (ApiException error) {
+                available = false;
+            }
+        }
+        publicVisits.sort(java.util.Comparator.comparing(PublicVisit::visitDate).reversed());
+        return new PublicDetails(new PublicPet(pet), names[names.length - 1], species, publicVisits, available);
     }
 
     @GetMapping("/api/public/workspaces/{workspace}/pets/{code}")

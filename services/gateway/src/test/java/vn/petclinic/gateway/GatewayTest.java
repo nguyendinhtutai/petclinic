@@ -41,6 +41,8 @@ class GatewayTest {
                 GatewayController.Branch.class)).thenThrow(ApiException.missing("Cơ sở chưa công bố."));
         when(upstream.get("http://customers", "/api/pets/code/PET-000001", GatewayController.Pet.class))
                 .thenReturn(new GatewayController.Pet(1, "PET-000001", "Mít", LocalDate.of(2021, 4, 5), 1, 2, "Poodle"));
+        when(upstream.get("http://customers", "/api/internal/clinic-branches/pets/1", GatewayController.BranchPet[].class))
+                .thenReturn(new GatewayController.BranchPet[0]);
     }
 
     @Test
@@ -58,6 +60,31 @@ class GatewayTest {
                 .andExpect(jsonPath("$.address").doesNotExist()).andExpect(jsonPath("$.owner").doesNotExist())
                 .andExpect(jsonPath("$.pet.ownerId").doesNotExist());
         verify(upstream, times(3)).get("http://visits", "/api/visits?petId=1", GatewayController.Visit[].class);
+    }
+
+    @Test
+    void publicPetIncludesVisitsForItsLinkedBranchPet() throws Exception {
+        String branch = "1".repeat(32);
+        when(upstream.get("http://customers", "/api/owners/2", GatewayController.Owner.class))
+                .thenReturn(new GatewayController.Owner(2, "Nguyễn Văn An", "0900000000", "Hà Nội"));
+        when(upstream.get("http://customers", "/api/pets/types", GatewayController.PetType[].class))
+                .thenReturn(new GatewayController.PetType[]{new GatewayController.PetType(1, "Chó")});
+        when(upstream.get("http://customers", "/api/internal/clinic-branches/pets/1", GatewayController.BranchPet[].class))
+                .thenReturn(new GatewayController.BranchPet[]{new GatewayController.BranchPet(branch, "Shop", null, 21)});
+        when(upstream.get("http://visits", "/api/visits?petId=1", GatewayController.Visit[].class))
+                .thenReturn(new GatewayController.Visit[0]);
+        when(upstream.get("http://visits", "/api/visits?petId=21", GatewayController.Visit[].class))
+                .thenAnswer(call -> {
+                    org.assertj.core.api.Assertions.assertThat(WorkspaceContext.current()).isEqualTo(branch);
+                    return new GatewayController.Visit[]{new GatewayController.Visit(5, 21,
+                            LocalDate.of(2026, 11, 30), "Private appointment notes")};
+                });
+        mvc.perform(get("/api/public/pets/PET-000001")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.visitsAvailable").value(true))
+                .andExpect(jsonPath("$.visits.length()").value(1))
+                .andExpect(jsonPath("$.visits[0].description").value("Đã khám tại cơ sở"))
+                .andExpect(jsonPath("$.visits[0].petId").doesNotExist());
+        org.assertj.core.api.Assertions.assertThat(WorkspaceContext.current()).isNull();
     }
 
     @Test

@@ -33,13 +33,14 @@ try {
   }
   add("h2", "Lịch sử khám");
   if (!data.visitsAvailable) {
-    add("p", "Lịch sử khám hiện không khả dụng.");
+    add("p", data.visits.length ? "Một phần lịch sử khám chưa tải được." : "Lịch sử khám hiện không khả dụng.");
     profile.lastElementChild.className = "warning";
-  } else if (data.visits.length) {
+  }
+  if (data.visits.length) {
     const list = document.createElement("ul");
     profile.append(list);
     for (const visit of data.visits) add("li", visit.visitDate + " · " + visit.description, list);
-  } else {
+  } else if (data.visitsAvailable) {
     add("p", "Chưa có lượt khám.");
   }
   status.hidden = true;
